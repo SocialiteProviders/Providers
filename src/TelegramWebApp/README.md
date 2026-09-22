@@ -8,27 +8,25 @@ composer require socialiteproviders/telegramwebapp
 
 Please see the [Base Installation Guide](https://socialiteproviders.com/usage/), then follow the provider specific instructions below.
 
+This provider logs in the user of a [Telegram Mini App](https://core.telegram.org/bots/webapps). There is no OAuth redirect: Telegram hands the Mini App a signed `Telegram.WebApp.initData` string, the Mini App sends it to your backend, and the provider [validates it](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app) with your bot token.
+
 ## Configuration
 
-First of all, you must create a bot by contacting [@BotFather](http://t.me/BotFather) (https://core.telegram.org/bots#6-botfather)
+Create a bot with [@BotFather](https://t.me/BotFather) and attach your Mini App to it: a menu button (Bot Settings → Menu Button) or a direct link app (`/newapp`). The Mini App page needs the [Telegram Mini App script](https://core.telegram.org/bots/webapps#initializing-mini-apps).
 
-Next you must add WebApp script to your page, please see the [Initializing Mini Apps Guide](https://core.telegram.org/bots/webapps#initializing-mini-apps).
-
-> Don't forget to set your website URL using `/setdomain`
-
-Then, you need to add your bot's configuration to `config/services.php`. The bot username is required, `client_id` must be `null`. The provider will also ask permission for the bot to write to the user.
+Then add the bot to `config/services.php`. `client_secret` is the bot token; there is no client id or redirect.
 
 ```php
 'telegramwebapp' => [
     'client_id' => null,
-    'client_secret' => env('TELEGRAM_TOKEN'),
-    'redirect' => env('TELEGRAM_REDIRECT_URI'),
+    'client_secret' => env('TELEGRAM_BOT_TOKEN'),
+    'redirect' => null,
     // Optional: how long initData stays valid, in seconds (default 86400).
     'max_age' => env('TELEGRAM_WEBAPP_MAX_AGE'),
 ],
 ```
 
-initData older than `max_age` is rejected, as Telegram [recommends](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), and nothing validates while `client_secret` is empty.
+initData older than `max_age` is rejected, as Telegram recommends, and nothing validates while `client_secret` is empty.
 
 ### Add provider event listener
 
@@ -63,16 +61,30 @@ protected $listen = [
 
 ### Usage
 
-You should now be able to use the provider like you would regularly use Socialite (assuming you have the facade installed):
+Send the raw `initData` from the Mini App, for example in a header:
+
+```js
+await fetch('/auth/telegram', {
+    method: 'POST',
+    headers: { 'X-Telegram-Init-Data': window.Telegram.WebApp.initData },
+});
+```
+
+and validate it on the backend:
 
 ```php
-return Socialite::driver('telegramwebapp')->redirect();
+$user = Socialite::driver('telegramwebapp')->userFromInitData($request->header('X-Telegram-Init-Data', ''));
 ```
+
+`user()` still reads initData spread over the query string of the current request (`'/auth/telegram?' + initData`). The query string must then carry nothing else, and signed initData ends up in access logs, so prefer a header.
+
+Both throw an `InvalidArgumentException` when the data is forged, malformed or older than `max_age`. Mini Apps have no redirect step, so `redirect()` throws a `LogicException`.
 
 ### Returned User fields
 
-- ``id``
-- ``first_name``
-- ``last_name``
-- ``username``
-- ``photo_url``
+- `id`: the Telegram user id
+- `nickname`: `username`, or `first_name` for users without one
+- `name`: `first_name` and `last_name`
+- `avatar`: `photo_url`, when present
+
+`getRaw()` holds the whole [WebAppUser](https://core.telegram.org/bots/webapps#webappuser) object (`language_code`, `is_premium`, `allows_write_to_pm` and so on).
