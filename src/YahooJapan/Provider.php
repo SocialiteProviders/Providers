@@ -58,11 +58,11 @@ class Provider extends AbstractProvider
         $emailVerified = Arr::get($user, 'email_verified');
 
         return (new User)->setRaw($user)->map([
-            'id'       => Arr::get($user, 'sub'),
-            'name'     => Arr::get($user, 'name'),
-            'email'    => Arr::get($user, 'email'),
-            'family_name' => Arr::get($user, 'family_name'),
-            'given_name' => Arr::get($user, 'given_name'),
+            'id'             => Arr::get($user, 'sub'),
+            'name'           => Arr::get($user, 'name'),
+            'email'          => Arr::get($user, 'email'),
+            'family_name'    => Arr::get($user, 'family_name'),
+            'given_name'     => Arr::get($user, 'given_name'),
             'email_verified' => $emailVerified === null
                         ? null
                         : filter_var($emailVerified, FILTER_VALIDATE_BOOLEAN),
