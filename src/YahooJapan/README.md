@@ -74,6 +74,7 @@ return Socialite::driver('yahoojapan')->redirect();
 
 - `id`
 - `email` (requires the `email` scope)
+- `email_verified` (requires the `email` scope)
 - `name` (requires the `profile` scope)
 - `given_name` (requires the `profile` scope)
 - `family_name` (requires the `profile` scope)

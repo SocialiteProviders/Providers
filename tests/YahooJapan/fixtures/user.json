@@ -1,7 +1,8 @@
 {
-    "id": "replace-with-a-real-response-body",
-    "nickname": "jdoe",
-    "name": "J. Doe",
-    "email": "j@doe.com",
-    "avatar": "https://example.com/avatar.png"
+    "sub": "KVNE5DZLWIY4Y57TRDLURJOOEU",
+    "name": "白鷺栞",
+    "given_name": "栞",
+    "family_name": "白鷺",
+    "email": "shiori.shirasagi@example.com",
+    "email_verified": "true"
 }
