@@ -2,7 +2,7 @@
 
 namespace SocialiteProviders\Tests\YahooJapan;
 
-use Laravel\Socialite\Contracts\User;
+use Laravel\Socialite\Two\User;
 use GuzzleHttp\Psr7\Response;
 use SocialiteProviders\Tests\TestCase;
 use SocialiteProviders\YahooJapan\Provider;
