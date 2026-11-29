@@ -1,0 +1,26 @@
+{
+    "name": "socialiteproviders/yahoojapan",
+    "description": "Yahoo! Japan OAuth Provider for Laravel Socialite",
+    "license": "MIT",
+    "keywords": [
+        "yahoojapan",
+        "laravel",
+        "oauth",
+        "provider",
+        "socialite"
+    ],
+    "support": {
+        "issues": "https://github.com/socialiteproviders/providers/issues",
+        "source": "https://github.com/socialiteproviders/providers",
+        "docs": "https://socialiteproviders.com/yahoojapan"
+    },
+    "require": {
+        "php": "^8.3",
+        "socialiteproviders/manager": "^4.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialiteProviders\\YahooJapan\\": ""
+        }
+    }
+}
