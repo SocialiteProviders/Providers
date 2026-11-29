@@ -82,3 +82,11 @@ return Socialite::driver('yahoojapan')->redirect();
 To receive the name and email address, you also need to register privacy policy and terms of use URLs for your application.
 
 `nickname` and `avatar` are not mapped because, as of November 2026, the [UserInfo API documentation](https://developer.yahoo.co.jp/yconnect/v2/userinfo.html) states that it currently returns fixed values for them.
+
+Only the `openid` scope is requested by default. To get the name and email address, add the scopes:
+
+```php
+return Socialite::driver('yahoojapan')
+    ->scopes(['profile', 'email'])
+    ->redirect();
+```
