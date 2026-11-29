@@ -9,6 +9,12 @@
         "provider",
         "socialite"
     ],
+    "authors": [
+        {
+            "name": "Shiori Shirasagi",
+            "email": "shiori.shirasagi@gmail.com"
+        }
+    ],
     "support": {
         "issues": "https://github.com/socialiteproviders/providers/issues",
         "source": "https://github.com/socialiteproviders/providers",
