@@ -1,0 +1,31 @@
+{
+    "name": "socialiteproviders/4o2",
+    "description": "4O2 OAuth Provider for Laravel Socialite",
+    "license": "MIT",
+    "keywords": [
+        "4o2",
+        "laravel",
+        "oauth",
+        "provider",
+        "socialite"
+    ],
+    "authors": [
+        {
+            "name": "YunongDai2005"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/socialiteproviders/providers/issues",
+        "source": "https://github.com/socialiteproviders/providers",
+        "docs": "https://socialiteproviders.com/4o2"
+    },
+    "require": {
+        "php": "^8.3",
+        "socialiteproviders/manager": "^4.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialiteProviders\\FourO2\\": ""
+        }
+    }
+}
