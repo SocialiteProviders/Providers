@@ -1,0 +1,202 @@
+<?php
+
+namespace SocialiteProviders\Tests\Microsoft;
+
+use Firebase\JWT\JWT;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
+use Laravel\Socialite\Two\InvalidStateException;
+use SocialiteProviders\Manager\Config;
+use SocialiteProviders\Microsoft\Provider;
+use SocialiteProviders\Tests\TestCase;
+
+class MicrosoftProviderTest extends TestCase
+{
+    private static array $rsaKeys = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Cache::swap(new Repository(new ArrayStore));
+    }
+
+    protected function tearDown(): void
+    {
+        Cache::clearResolvedInstances();
+
+        parent::tearDown();
+    }
+
+    protected function provider(): string
+    {
+        return Provider::class;
+    }
+
+    public function test_validate_id_token_is_an_additional_config_key(): void
+    {
+        $this->assertContains('validate_id_token', Provider::additionalConfigKeys());
+    }
+
+    public function test_user_returns_graph_profile_when_id_token_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims([
+            'roles'  => ['Admin'],
+            'groups' => ['group-1'],
+        ]), 'missing-kid');
+
+        $user = $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ])->stateless()->user();
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertSame('Microsoft User', $user->getName());
+        $this->assertSame('microsoft.user@example.com', $user->getEmail());
+        $this->assertSame([], $user->roles);
+        $this->assertSame([], $user->groups);
+        $this->assertSame([], $user->getRaw()['roles']);
+        $this->assertSame([], $user->getRaw()['groups']);
+    }
+
+    public function test_strict_validate_id_token_still_throws_when_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims(), 'missing-kid');
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('"kid" invalid');
+        $this->expectExceptionMessage('kid=missing-kid');
+        $this->expectExceptionMessage('jwks_uri=https://login.microsoftonline.com/common/discovery/v2.0/keys');
+        $this->expectExceptionMessage('available_kids=other-kid');
+
+        $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ], ['validate_id_token' => true])->stateless()->user();
+    }
+
+    public function test_valid_id_token_still_exposes_roles_and_groups(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims([
+            'roles'  => ['Admin'],
+            'groups' => ['group-1'],
+        ]), 'kid-1');
+
+        $user = $this->callbackProvider($idToken, [
+            $this->jwk('kid-1'),
+        ])->stateless()->user();
+
+        $this->assertSame(['Admin'], $user->roles);
+        $this->assertSame(['group-1'], $user->groups);
+    }
+
+    /**
+     * @param  array<int, array<string, string>>  $jwks
+     * @param  array<string, mixed>  $config
+     */
+    private function callbackProvider(string $idToken, array $jwks, array $config = []): Provider
+    {
+        $request = $this->makeRequest(['code' => 'auth-code', 'state' => 'state']);
+
+        /** @var Provider $provider */
+        $provider = $this->makeProvider($request, [
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'access_token' => 'access-token',
+                'token_type'   => 'Bearer',
+                'expires_in'   => 3600,
+                'id_token'     => $idToken,
+            ])),
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode($this->discoveryDocument())),
+            // Unknown-kid path refreshes JWKS once; queue the same document twice.
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['keys' => $jwks])),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['keys' => $jwks])),
+        ]);
+
+        $provider->setConfig(new Config(
+            static::CLIENT_ID,
+            static::CLIENT_SECRET,
+            static::REDIRECT_URI,
+            $config
+        ));
+
+        return $provider;
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function idTokenClaims(array $overrides = []): array
+    {
+        return array_merge([
+            'iss' => 'https://login.microsoftonline.com/tenant-123/v2.0',
+            'tid' => 'tenant-123',
+            'aud' => static::CLIENT_ID,
+            'sub' => 'microsoft-user-id',
+            'exp' => time() + 3600,
+            'iat' => time(),
+        ], $overrides);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function discoveryDocument(): array
+    {
+        return [
+            'issuer'                                => 'https://login.microsoftonline.com/{tenantid}/v2.0',
+            'jwks_uri'                              => 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
+            'id_token_signing_alg_values_supported' => ['RS256'],
+        ];
+    }
+
+    /**
+     * @return array{private: string, n: string, e: string}
+     */
+    private static function rsaKey(): array
+    {
+        if (static::$rsaKeys === []) {
+            $resource = openssl_pkey_new([
+                'private_key_bits' => 2048,
+                'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            ]);
+
+            openssl_pkey_export($resource, $privatePem);
+            $details = openssl_pkey_get_details($resource);
+
+            static::$rsaKeys = [
+                'private' => $privatePem,
+                'n'       => rtrim(strtr(base64_encode($details['rsa']['n']), '+/', '-_'), '='),
+                'e'       => rtrim(strtr(base64_encode($details['rsa']['e']), '+/', '-_'), '='),
+            ];
+        }
+
+        return static::$rsaKeys;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function jwk(string $kid): array
+    {
+        $key = static::rsaKey();
+
+        return [
+            'kty' => 'RSA',
+            'use' => 'sig',
+            'alg' => 'RS256',
+            'kid' => $kid,
+            'n'   => $key['n'],
+            'e'   => $key['e'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $claims
+     */
+    private function encodeToken(array $claims, string $kid): string
+    {
+        return JWT::encode($claims, static::rsaKey()['private'], 'RS256', $kid);
+    }
+}
