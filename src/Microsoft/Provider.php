@@ -6,8 +6,11 @@ use Exception;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\RequestOptions;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Two\InvalidStateException;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
 use SocialiteProviders\Microsoft\MicrosoftUser as User;
@@ -100,7 +103,7 @@ class Provider extends AbstractProvider
 
         return $redirectUri === null ?
             $logoutUrl :
-            $logoutUrl . '?' . http_build_query(['post_logout_redirect_uri' => $redirectUri], '', '&', $this->encodingType);
+            $logoutUrl.'?'.http_build_query(['post_logout_redirect_uri' => $redirectUri], '', '&', $this->encodingType);
     }
 
     /**
@@ -113,7 +116,7 @@ class Provider extends AbstractProvider
             [
                 RequestOptions::HEADERS => [
                     'Accept'        => 'application/json',
-                    'Authorization' => 'Bearer ' . $token,
+                    'Authorization' => 'Bearer '.$token,
                 ],
                 RequestOptions::QUERY => [
                     '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_USER, $this->getConfig('fields', []))),
@@ -132,7 +135,7 @@ class Provider extends AbstractProvider
                     [
                         RequestOptions::HEADERS => [
                             'Accept'        => 'image/jpg',
-                            'Authorization' => 'Bearer ' . $token,
+                            'Authorization' => 'Bearer '.$token,
                         ],
                         RequestOptions::PROXY => $this->getConfig('proxy'),
                     ]
@@ -154,7 +157,7 @@ class Provider extends AbstractProvider
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'application/json',
-                        'Authorization' => 'Bearer ' . $token,
+                        'Authorization' => 'Bearer '.$token,
                     ],
                     RequestOptions::QUERY => [
                         '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_TENANT, $this->getConfig('tenant_fields', []))),
@@ -234,6 +237,7 @@ class Provider extends AbstractProvider
             'fields',
             'tenant_fields',
             'proxy',
+            'validate_id_token',
         ];
     }
 
@@ -304,7 +308,7 @@ class Provider extends AbstractProvider
      *
      * @return array
      *
-     * @throws \GuzzleHttp\Exception\GuzzleException
+     * @throws GuzzleException
      */
     private function getJWTKeys(): array
     {
@@ -314,7 +318,7 @@ class Provider extends AbstractProvider
     /**
      * Get public keys to verify id_token from jwks_uri, optionally forcing a refresh.
      *
-     * @throws \GuzzleHttp\Exception\GuzzleException
+     * @throws GuzzleException
      */
     private function getJWTKeysWithCache(bool $forceRefresh): array
     {
@@ -323,7 +327,7 @@ class Provider extends AbstractProvider
         }
 
         $jwksUri = $this->getOpenIdConfiguration()['jwks_uri'];
-        $cacheKey = 'socialite:microsoft:jwks-v2:' . sha1((string) $jwksUri);
+        $cacheKey = 'socialite:microsoft:jwks-v2:'.sha1((string) $jwksUri);
 
         $fetch = function () use ($jwksUri, $forceRefresh) {
             $options = [
@@ -342,12 +346,12 @@ class Provider extends AbstractProvider
             return json_decode((string) $response->getBody(), true);
         };
 
-        if (class_exists(\Illuminate\Support\Facades\Cache::class)) {
+        if (class_exists(Cache::class)) {
             if ($forceRefresh) {
-                \Illuminate\Support\Facades\Cache::forget($cacheKey);
+                Cache::forget($cacheKey);
             }
 
-            $this->jwtKeys = \Illuminate\Support\Facades\Cache::remember($cacheKey, self::JWKS_CACHE_TTL_SECONDS, $fetch);
+            $this->jwtKeys = Cache::remember($cacheKey, self::JWKS_CACHE_TTL_SECONDS, $fetch);
 
             return $this->jwtKeys;
         }
@@ -362,7 +366,7 @@ class Provider extends AbstractProvider
      *
      * @return array<string, mixed>
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @throws InvalidStateException
      */
     private function getOpenIdConfiguration(): array
     {
@@ -377,10 +381,10 @@ class Provider extends AbstractProvider
             //
             $discovery = sprintf('https://login.microsoftonline.com/%s/v2.0/.well-known/openid-configuration', $this->getConfig('tenant', 'common'));
 
-            $cacheKey = 'socialite:microsoft:openid-v2:' . sha1((string) $discovery);
+            $cacheKey = 'socialite:microsoft:openid-v2:'.sha1((string) $discovery);
 
-            if (class_exists(\Illuminate\Support\Facades\Cache::class)) {
-                $this->openIdConfiguration = \Illuminate\Support\Facades\Cache::remember($cacheKey, self::OPENID_CONFIGURATION_CACHE_TTL_SECONDS, function () use ($discovery) {
+            if (class_exists(Cache::class)) {
+                $this->openIdConfiguration = Cache::remember($cacheKey, self::OPENID_CONFIGURATION_CACHE_TTL_SECONDS, function () use ($discovery) {
                     $response = $this->getHttpClient()->get($discovery, [RequestOptions::PROXY => $this->getConfig('proxy')]);
 
                     return $this->decodeOpenIdConfiguration((string) $response->getBody());
@@ -404,7 +408,7 @@ class Provider extends AbstractProvider
      *
      * @return array<string, mixed>
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @throws InvalidStateException
      */
     private function decodeOpenIdConfiguration(string $body): array
     {
@@ -414,7 +418,7 @@ class Provider extends AbstractProvider
             throw new InvalidStateException("Failed to decode OpenID configuration. {$e->getMessage()}");
         }
 
-        if (!is_array($decoded) || !isset($decoded['jwks_uri'], $decoded['issuer'])) {
+        if (! is_array($decoded) || ! isset($decoded['jwks_uri'], $decoded['issuer'])) {
             throw new InvalidStateException('Invalid OpenID configuration: missing required keys (jwks_uri, issuer).');
         }
 
@@ -445,20 +449,23 @@ class Provider extends AbstractProvider
      * aud: MUST include client_id for this client.
      * exp: MUST time() < exp.
      *
+     * When validation fails, behaviour is controlled by `validate_id_token`:
+     * - false (default): log a warning and return empty claims so Graph login still succeeds
+     * - true: throw InvalidStateException (previous behaviour)
+     *
      * @param  string  $idToken
      * @return mixed|\stdClass
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @throws InvalidStateException
      */
     private function validate(string $idToken)
     {
         // https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference
+        $jwtHeaders = null;
+
         try {
             [$headersB64, $payloadB64, $sig] = explode('.', $idToken);
             $jwtHeaders = JWT::jsonDecode(JWT::urlsafeB64Decode($headersB64));
-
-            // decode body without signature check
-            // $jwtPayload = JWT::jsonDecode(JWT::urlsafeB64Decode($payloadB64));
 
             // decode body with signature check
             $alg = $this->getTokenSigningAlgorithm($jwtHeaders);
@@ -497,7 +504,85 @@ class Provider extends AbstractProvider
 
             return $jwtPayload;
         } catch (Exception $e) {
-            throw new InvalidStateException("Error on validating id_token. {$e}");
+            $exception = $this->formatIdTokenValidationException($e, $idToken, $jwtHeaders);
+
+            if ($this->shouldEnforceIdTokenValidation()) {
+                throw $exception;
+            }
+
+            $this->logIdTokenValidationFailure($exception);
+
+            return new \stdClass;
+        }
+    }
+
+    /**
+     * Whether failed id_token validation should abort login.
+     *
+     * Defaults to false: identity comes from Microsoft Graph via the access token,
+     * so claim extraction is a convenience, not a security gate for most apps.
+     */
+    private function shouldEnforceIdTokenValidation(): bool
+    {
+        return filter_var($this->getConfig('validate_id_token', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * Enrich validation failures with the token kid, jwks_uri, and available kids.
+     */
+    private function formatIdTokenValidationException(Exception $e, string $idToken, ?\stdClass $jwtHeaders): InvalidStateException
+    {
+        $message = $e->getMessage();
+
+        if (str_contains($message, '"kid" invalid') || str_contains($message, 'unable to lookup correct key')) {
+            $kid = $jwtHeaders->kid ?? null;
+
+            if ($kid === null) {
+                try {
+                    [$headersB64] = explode('.', $idToken);
+                    $kid = JWT::jsonDecode(JWT::urlsafeB64Decode($headersB64))->kid ?? null;
+                } catch (Exception) {
+                    $kid = null;
+                }
+            }
+
+            $jwksUri = null;
+            $availableKids = [];
+
+            try {
+                $jwksUri = $this->getOpenIdConfiguration()['jwks_uri'] ?? null;
+                $availableKids = array_values(array_filter(array_map(
+                    static fn ($key) => is_array($key) ? ($key['kid'] ?? null) : null,
+                    $this->getJWTKeys()['keys'] ?? []
+                )));
+            } catch (Exception) {
+                // Best-effort diagnostics only.
+            }
+
+            $message .= sprintf(
+                ' (kid=%s, jwks_uri=%s, available_kids=%s)',
+                $kid ?? 'null',
+                $jwksUri ?? 'null',
+                $availableKids === [] ? '[]' : implode(',', $availableKids)
+            );
+        }
+
+        return new InvalidStateException("Error on validating id_token. {$message}", 0, $e);
+    }
+
+    private function logIdTokenValidationFailure(InvalidStateException $exception): void
+    {
+        if (! class_exists(Log::class)) {
+            return;
+        }
+
+        try {
+            Log::warning(
+                'Microsoft Socialite: id_token validation failed; continuing without claims.',
+                ['message' => $exception->getMessage()]
+            );
+        } catch (\Throwable) {
+            // Facade root unavailable outside a booted Laravel app (e.g. unit tests).
         }
     }
 }

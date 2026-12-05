@@ -62,9 +62,22 @@ return Socialite::driver('microsoft')->redirect();
 
 ### ID token validation and key rollover
 
-When using the `openid` scope, Microsoft returns an `id_token` JWT. This provider validates the `id_token` signature and claims.
+When using the `openid` scope, Microsoft returns an `id_token` JWT. This provider validates the `id_token` signature and claims so it can expose `roles`, `groups`, and other claims.
 
 Microsoft (Entra ID / Azure AD) periodically rotates signing keys. During rollover there can be a short window where a token is signed with a new key that is not yet available from the published JWKS endpoints. To reduce intermittent login failures, the provider caches JWKS briefly and will refresh the JWKS and retry validation once when it encounters an unknown `kid`.
+
+If validation still fails (for example the token's `kid` is absent from the JWKS Microsoft serves), claim extraction is **non-fatal by default**: login continues with the Microsoft Graph user, `roles`/`groups` are empty, and a warning is logged. Set `validate_id_token` to `true` to restore the previous behaviour of aborting login on validation failure:
+
+```php
+'microsoft' => [
+    'client_id' => env('MICROSOFT_CLIENT_ID'),
+    'client_secret' => env('MICROSOFT_CLIENT_SECRET'),
+    'redirect' => env('MICROSOFT_REDIRECT_URI'),
+    'validate_id_token' => true, // fail login when id_token cannot be validated
+],
+```
+
+Strict-mode failures include the token `kid`, the `jwks_uri` used, and the kids present in that JWKS to make diagnosis easier.
 
 ### Roles
 
