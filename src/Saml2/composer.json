@@ -22,7 +22,7 @@
     },
     "require": {
         "php": "^8.4",
-        "guzzlehttp/psr7": "^2.0",
+        "guzzlehttp/psr7": "^2.0 || ^3.4",
         "litesaml/lightsaml": "^5.1.1",
         "socialiteproviders/manager": "^4.4",
         "symfony/psr-http-message-bridge": "^7.0 || ^8.0"
