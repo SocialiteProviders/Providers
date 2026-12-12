@@ -12,6 +12,16 @@ use SocialiteProviders\Manager\OAuth2\User;
  */
 class MicrosoftUser extends User
 {
+    public function getPrincipalName(): ?string
+    {
+        return $this->userPrincipalName;
+    }
+
+    public function getMail(): ?string
+    {
+        return $this->mail;
+    }
+
     /**
      * {@inheritdoc}
      *

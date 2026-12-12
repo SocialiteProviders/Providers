@@ -60,6 +60,22 @@ return Socialite::driver('microsoft')->redirect();
 
 ## Extended features
 
+### Custom endpoints
+
+`base_url` and `graph_url` point the provider at a [national cloud](https://learn.microsoft.com/en-us/entra/identity-platform/authentication-national-cloud) or a local mock. `graph_url` is the full URL of the `/me` endpoint. The photo and tenant URLs are derived from it. For example, for US Government:
+
+```php
+'microsoft' => [
+    // ...
+    'base_url' => 'https://login.microsoftonline.us',
+    'graph_url' => 'https://graph.microsoft.us/v1.0/me',
+],
+```
+
+Only use hosts you trust: `base_url` receives the client secret and `graph_url` receives access tokens.
+
+**Note:** `$user->getAvatar()` always uses `graph.microsoft.com`. Use `getAvatarResponse()` or `include_avatar` with a custom `graph_url`.
+
 ### ID token validation and key rollover
 
 When using the `openid` scope, Microsoft returns an `id_token` JWT. This provider validates the `id_token` signature and claims so it can expose `roles`, `groups`, and other claims.

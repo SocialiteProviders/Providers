@@ -78,21 +78,27 @@ class Provider extends AbstractProvider
 
     protected $scopeSeparator = ' ';
 
+    protected function getBaseUrl(): string
+    {
+        return rtrim($this->getConfig('base_url', 'https://login.microsoftonline.com'), '/').'/'.$this->getConfig('tenant', 'common');
+    }
+
+    /**
+     * The Microsoft Graph URL of the signed-in user.
+     */
+    protected function getGraphUrl(): string
+    {
+        return rtrim($this->getConfig('graph_url', 'https://graph.microsoft.com/v1.0/me'), '/');
+    }
+
     protected function getAuthUrl($state): string
     {
-        return
-            $this->buildAuthUrlFromBase(
-                sprintf(
-                    'https://login.microsoftonline.com/%s/oauth2/v2.0/authorize',
-                    $this->getConfig('tenant', 'common')
-                ),
-                $state
-            );
+        return $this->buildAuthUrlFromBase($this->getBaseUrl().'/oauth2/v2.0/authorize', $state);
     }
 
     protected function getTokenUrl(): string
     {
-        return sprintf('https://login.microsoftonline.com/%s/oauth2/v2.0/token', $this->getConfig('tenant', 'common'));
+        return $this->getBaseUrl().'/oauth2/v2.0/token';
     }
 
     /**
@@ -104,7 +110,7 @@ class Provider extends AbstractProvider
      */
     public function getLogoutUrl(?string $redirectUri = null)
     {
-        $logoutUrl = sprintf('https://login.microsoftonline.com/%s/oauth2/v2.0/logout', $this->getConfig('tenant', 'common'));
+        $logoutUrl = $this->getBaseUrl().'/oauth2/v2.0/logout';
 
         return $redirectUri === null ?
             $logoutUrl :
@@ -117,7 +123,7 @@ class Provider extends AbstractProvider
     protected function getUserByToken($token)
     {
         $responseUser = $this->getHttpClient()->get(
-            'https://graph.microsoft.com/v1.0/me',
+            $this->getGraphUrl(),
             [
                 RequestOptions::HEADERS => [
                     'Accept'        => 'application/json',
@@ -137,7 +143,7 @@ class Provider extends AbstractProvider
                 $imageSize = $this->getConfig('include_avatar_size', MicrosoftAvatarSize::Size648);
                 $imageSize = $imageSize instanceof MicrosoftAvatarSize ? $imageSize->value : $imageSize;
                 $responseAvatar = $this->getHttpClient()->get(
-                    "https://graph.microsoft.com/v1.0/me/photos/{$imageSize}/\$value",
+                    $this->getGraphUrl()."/photos/{$imageSize}/\$value",
                     [
                         RequestOptions::HEADERS => [
                             'Accept'        => 'image/jpg',
@@ -161,7 +167,7 @@ class Provider extends AbstractProvider
         if ($this->getConfig('include_tenant_info', false) && ! $this->claimsUnavailable && ! $this->isConsumerTenant()) {
 
             $responseTenant = $this->getHttpClient()->get(
-                'https://graph.microsoft.com/v1.0/organization',
+                preg_replace('#/me$#', '', $this->getGraphUrl()).'/organization',
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'application/json',
@@ -208,8 +214,8 @@ class Provider extends AbstractProvider
         try {
             return $this->getHttpClient()->get(
                 $size === null
-                    ? 'https://graph.microsoft.com/v1.0/me/photo/$value'
-                    : "https://graph.microsoft.com/v1.0/me/photos/{$size->value}/\$value",
+                    ? $this->getGraphUrl().'/photo/$value'
+                    : $this->getGraphUrl()."/photos/{$size->value}/\$value",
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'image/*',
@@ -262,6 +268,7 @@ class Provider extends AbstractProvider
             'preferredLanguage' => Arr::get($user, 'preferredLanguage'),
             'surname'           => Arr::get($user, 'surname'),
             'userPrincipalName' => Arr::get($user, 'userPrincipalName'),
+            'principalName'     => Arr::get($user, 'userPrincipalName'),
             'employeeId'        => Arr::get($user, 'employeeId'),
             'roles'             => Arr::get($user, 'roles'),
             'groups'            => Arr::get($user, 'groups'),
@@ -291,6 +298,8 @@ class Provider extends AbstractProvider
             'tenant_fields',
             'proxy',
             'validate_id_token',
+            'base_url',
+            'graph_url',
         ];
     }
 
@@ -440,7 +449,7 @@ class Provider extends AbstractProvider
             //
             // https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc#fetch-the-openid-configuration-document
             //
-            $discovery = sprintf('https://login.microsoftonline.com/%s/v2.0/.well-known/openid-configuration', $this->getConfig('tenant', 'common'));
+            $discovery = $this->getBaseUrl().'/v2.0/.well-known/openid-configuration';
 
             $cacheKey = 'socialite:microsoft:openid-v2:'.sha1((string) $discovery);
 
