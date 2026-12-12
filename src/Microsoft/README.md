@@ -149,7 +149,20 @@ if ($avatar !== null) {
 }
 ```
 
-This is deprecated. Use [`getAvatarResponse()`](#deprecations) on the provider instead.
+This is deprecated. Use `getAvatarResponse()` on the provider instead. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token, throws a Guzzle exception:
+
+```php
+use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
+
+$provider = Socialite::driver('microsoft');
+$user = $provider->user();
+
+$response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240);
+$binary = $response?->getBody()->getContents();
+$contentType = $response?->getHeaderLine('Content-Type');
+```
+
+Without a size, the largest available photo is returned. To use it without loading the user first, e.g. in a queued job, pass the access token as the second argument.
 
 **During sign-in:** with `include_avatar`, the photo is fetched together with the user data. `include_avatar_size` sets the size. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, which is the default:
 
@@ -246,43 +259,3 @@ e.g. `'tenantType', 'technicalNotificationMails'` can be requested as such
 ### Refresh token
 By default Microsoft doesn't return a refresh token. But if you do need a refresh token you need to add the `offline_access` scope. 
 Adding the scope is done on the `redirect` method as is described in the Laravel [docs](https://laravel.com/docs/master/socialite#access-scopes).
-
-## Deprecations
-
-The avatar handling changes in version 5:
-
-- `MicrosoftUser` and `MicrosoftAvatar` are deprecated and will be removed. The provider will return `SocialiteProviders\Manager\OAuth2\User`.
-- `$user->getAvatar()` will no longer send a request and will no longer return a `MicrosoftAvatar` object. It will return the photo as a data URL if `include_avatar` is enabled, and `null` otherwise.
-- With `include_avatar` enabled, `$user->avatar` will hold a data URL instead of the bare base64 string of the photo.
-- `include_avatar_size` will default to the largest photo available instead of `648x648`, and will only accept the sizes in `MicrosoftAvatarSize`.
-
-You can prepare for that now:
-
-- Do not use `MicrosoftUser` and `MicrosoftAvatar` in type hints.
-- Set `include_avatar_size` to a `MicrosoftAvatarSize` case, e.g. `MicrosoftAvatarSize::Size648` to keep the current size.
-- Use `getAvatarResponse()` on the provider instead of `getContents()` and `getContentType()` of the `MicrosoftAvatar` object. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token or an outage, throws a Guzzle exception. The body of the response is the image as a stream, the `Content-Type` header holds its MIME type:
-
-```php
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
-use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
-use Symfony\Component\Mime\MimeTypes;
-
-$provider = Socialite::driver('microsoft');
-$user = $provider->user();
-
-$response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240);
-
-if ($response !== null) {
-    $mimeType = trim(Str::before($response->getHeaderLine('Content-Type'), ';'));
-    $extension = MimeTypes::getDefault()->getExtensions($mimeType)[0] ?? 'jpg';
-
-    Storage::put("avatars/{$user->getId()}.{$extension}", $response->getBody());
-}
-```
-
-Both arguments are optional. Without a size, Graph returns the largest photo available. The request uses the access token of the user loaded with `user()`. To fetch the photo without loading the user first, for example in a queued job, pass the access token as the second argument:
-
-```php
-$response = Socialite::driver('microsoft')->getAvatarResponse(null, $token);
-```
