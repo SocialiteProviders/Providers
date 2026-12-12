@@ -247,12 +247,6 @@ e.g. `'tenantType', 'technicalNotificationMails'` can be requested as such
 By default Microsoft doesn't return a refresh token. But if you do need a refresh token you need to add the `offline_access` scope. 
 Adding the scope is done on the `redirect` method as is described in the Laravel [docs](https://laravel.com/docs/master/socialite#access-scopes).
 
-## Known limitations
-
-`$user->getAvatar()` sends its request with a Guzzle client of its own, not with the HTTP client of the provider. The request ignores the `proxy` option and the options under the `guzzle` key, such as timeouts. The `include_avatar` option is not affected.
-
-This will not change in version 4. Use `getAvatarResponse()` on the provider instead, which sends the request through the HTTP client of the provider. It is described under [Deprecations](#deprecations).
-
 ## Deprecations
 
 The avatar handling changes in version 5:
