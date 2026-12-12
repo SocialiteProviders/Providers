@@ -71,6 +71,7 @@ If the key is still unknown after that, the login continues without the ID token
 - `getClaims()` returns `null`.
 - `$user->roles` and `$user->groups` are `null`, not `[]`. If you sync roles at login, skip the sync when they are `null`. `getRoles()` and `getGroups()` still return `[]`.
 - `$user->tenant` is `null`, even with `include_tenant_info`. Don't treat that as a personal account unless `getClaims()` is available.
+- `isConsumerTenant()` throws an `InvalidStateException`, because the account type is unknown.
 
 Any other validation failure, such as a bad signature, a wrong issuer or audience, or an expired token, always aborts the login. Set `validate_id_token` to `true` to also abort when the key is unknown:
 

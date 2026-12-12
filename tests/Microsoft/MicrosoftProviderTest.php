@@ -70,6 +70,30 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame([], $provider->getRoles());
     }
 
+    public function test_is_consumer_tenant_throws_when_id_token_kid_is_unresolvable(): void
+    {
+        $provider = $this->callbackProvider($this->encodeToken($this->idTokenClaims(), 'missing-kid'), [
+            $this->jwk('other-kid'),
+        ]);
+        $provider->stateless()->user();
+
+        $this->expectException(InvalidStateException::class);
+
+        $provider->isConsumerTenant();
+    }
+
+    public function test_is_consumer_tenant_detects_personal_accounts(): void
+    {
+        $tenant = Provider::MS_ENTRA_CONSUMER_TENANT_ID;
+        $provider = $this->callbackProvider($this->encodeToken($this->idTokenClaims([
+            'iss' => "https://login.microsoftonline.com/{$tenant}/v2.0",
+            'tid' => $tenant,
+        ]), 'kid-1'), [$this->jwk('kid-1')]);
+        $provider->stateless()->user();
+
+        $this->assertTrue($provider->isConsumerTenant());
+    }
+
     public function test_tenant_request_is_skipped_when_id_token_kid_is_unresolvable(): void
     {
         $idToken = $this->encodeToken($this->idTokenClaims(), 'missing-kid');
