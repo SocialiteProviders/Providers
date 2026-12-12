@@ -4,11 +4,17 @@ namespace SocialiteProviders\Okta;
 
 use GuzzleHttp\RequestOptions;
 use Illuminate\Support\Arr;
+use SocialiteProviders\Manager\ConfigTrait;
+use SocialiteProviders\Manager\Contracts\ConfigInterface;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
 use SocialiteProviders\Manager\OAuth2\User;
 
 class Provider extends AbstractProvider
 {
+    use ConfigTrait {
+        setConfig as traitSetConfig;
+    }
+
     public const IDENTIFIER = 'OKTA';
 
     /**
@@ -65,7 +71,7 @@ class Provider extends AbstractProvider
 
     public static function additionalConfigKeys(): array
     {
-        return ['base_url', 'auth_server_id'];
+        return ['base_url', 'auth_server_id', 'scopes'];
     }
 
     protected function getAuthUrl($state): string
@@ -90,6 +96,14 @@ class Provider extends AbstractProvider
         ]);
 
         return json_decode((string) $response->getBody(), true);
+    }
+
+    public function setConfig(ConfigInterface $config): void
+    {
+        $this->traitSetConfig($config);
+
+        $config = $config->get();
+        $this->scopes = $config['scopes'] ?? $this->scopes;
     }
 
     /**
