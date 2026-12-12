@@ -42,12 +42,22 @@ class TelegramProvider extends Provider
         return null;
     }
 
+    /**
+     * A token without `id` is refused rather than keyed by `sub`. Besides a
+     * missing `profile` scope, the cause can be the bot's signing algorithm:
+     * Telegram keeps EdDSA and ES256K tokens to the `openid` claims, while its
+     * token response still reports `profile` as granted.
+     */
     protected function mapUserToObject(array $user)
     {
         $id = $user['id'] ?? null;
 
         if (! is_int($id) && ! (is_string($id) && preg_match('/^\d+$/', $id) === 1)) {
-            throw new InvalidArgumentException('JWT: Missing the Telegram user id claim; the profile scope must be granted.', 401);
+            throw new InvalidArgumentException(
+                'JWT: Missing the Telegram user id claim. It needs the profile scope and a bot signing its ID tokens with RS256 or ES256: '
+                .'Telegram leaves it out of EdDSA and ES256K tokens.',
+                401,
+            );
         }
 
         $mapped = parent::mapUserToObject($user);

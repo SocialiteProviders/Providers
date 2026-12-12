@@ -2,8 +2,10 @@
 
 namespace SocialiteProviders\Tests\OpenIDConnect\Unit;
 
+use Firebase\JWT\JWT;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use ReflectionMethod;
 use SocialiteProviders\Manager\Config;
 use SocialiteProviders\OpenIDConnect\OpenIDConnectServiceProvider;
@@ -24,6 +26,7 @@ class TelegramProviderTest extends TestCase
         return array_diff_key($this->discoveryDocument([
             'token_endpoint_auth_methods_supported' => ['client_secret_basic', 'client_secret_post'],
             'scopes_supported'                      => ['openid', 'phone', 'profile', 'telegram:bot_access'],
+            'id_token_signing_alg_values_supported' => ['RS256', 'ES256', 'EdDSA', 'ES256K'],
         ]), array_flip(['userinfo_endpoint', 'end_session_endpoint', 'revocation_endpoint']));
     }
 
@@ -147,6 +150,38 @@ class TelegramProviderTest extends TestCase
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('profile scope');
+
+        $provider->user();
+    }
+
+    /**
+     * What Telegram returns for a bot set to EdDSA: a valid signature, the
+     * `profile` scope reported as granted, and only the `openid` claims.
+     */
+    #[RequiresPhpExtension('sodium')]
+    public function test_an_eddsa_token_without_profile_claims_is_refused_with_the_cause(): void
+    {
+        $keyPair = sodium_crypto_sign_keypair();
+        $claims = array_intersect_key($this->telegramClaims(), array_flip(['sub', 'aud', 'exp', 'iat', 'iss', 'nonce']));
+
+        $provider = $this->makeProvider([], [
+            $this->jsonResponse($this->telegramDiscovery()),
+            $this->tokenEndpointResponse(
+                JWT::encode($claims, base64_encode(sodium_crypto_sign_secretkey($keyPair)), 'EdDSA', 'oidc-eddsa-1'),
+                ['scope' => 'openid profile'],
+            ),
+            $this->jsonResponse(['keys' => [[
+                'kty' => 'OKP',
+                'crv' => 'Ed25519',
+                'use' => 'sig',
+                'alg' => 'EdDSA',
+                'kid' => 'oidc-eddsa-1',
+                'x'   => static::base64Url(sodium_crypto_sign_publickey($keyPair)),
+            ]]]),
+        ], null, TelegramProvider::class);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('RS256 or ES256');
 
         $provider->user();
     }
