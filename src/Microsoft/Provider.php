@@ -289,10 +289,18 @@ class Provider extends AbstractProvider
      * https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims
      *
      * @return bool
+     *
+     * @throws InvalidStateException If the signing key of the ID_TOKEN is unknown.
      */
     public function isConsumerTenant(): bool
     {
-        return ($this->getClaims()?->tid ?? '') === self::MS_ENTRA_CONSUMER_TENANT_ID;
+        $claims = $this->getClaims();
+
+        if ($this->claimsUnavailable) {
+            throw new InvalidStateException('Unable to determine the tenant, the signing key of the id_token is unknown.');
+        }
+
+        return ($claims?->tid ?? '') === self::MS_ENTRA_CONSUMER_TENANT_ID;
     }
 
     /**
