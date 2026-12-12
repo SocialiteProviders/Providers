@@ -15,7 +15,6 @@ use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
-use InvalidArgumentException;
 use Laravel\Socialite\Two\InvalidStateException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -394,7 +393,7 @@ class MicrosoftProviderTest extends TestCase
     {
         $response = $this->providerWith(
             [new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes')]
-        )->getAvatarResponse(MicrosoftAvatarSize::SIZE_96, 'access-token');
+        )->getAvatarResponse(MicrosoftAvatarSize::Size96, 'access-token');
 
         $this->assertNotNull($response);
         $this->assertSame(
@@ -482,13 +481,30 @@ class MicrosoftProviderTest extends TestCase
         $provider->getAvatarResponse();
     }
 
-    public function test_get_avatar_response_rejects_an_unknown_size(): void
+    /**
+     * @return array<string, array{0: MicrosoftAvatarSize|string|null, 1: string}>
+     */
+    public static function configuredAvatarSizes(): array
     {
-        $provider = $this->providerWith([]);
+        return [
+            'default' => [null, '648x648'],
+            'string'  => ['120x120', '120x120'],
+            'enum'    => [MicrosoftAvatarSize::Size240, '240x240'],
+        ];
+    }
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Invalid avatar size "100x100"');
+    #[DataProvider('configuredAvatarSizes')]
+    public function test_include_avatar_uses_the_configured_size(MicrosoftAvatarSize|string|null $size, string $expected): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+        ], ['include_avatar' => true, 'include_avatar_size' => $size])->userFromToken('access-token');
 
-        $provider->getAvatarResponse('100x100', 'access-token');
+        $this->assertSame(base64_encode('jpeg-bytes'), $user->avatar);
+        $this->assertSame(
+            "https://graph.microsoft.com/v1.0/me/photos/{$expected}/\$value",
+            (string) $this->history[1]['request']->getUri()
+        );
     }
 }

@@ -12,7 +12,6 @@ use GuzzleHttp\RequestOptions;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use InvalidArgumentException;
 use Laravel\Socialite\Two\InvalidStateException;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
@@ -135,7 +134,8 @@ class Provider extends AbstractProvider
 
         if ($this->getConfig('include_avatar', false)) {
             try {
-                $imageSize = $this->getConfig('include_avatar_size', '648x648');
+                $imageSize = $this->getConfig('include_avatar_size', MicrosoftAvatarSize::Size648);
+                $imageSize = $imageSize instanceof MicrosoftAvatarSize ? $imageSize->value : $imageSize;
                 $responseAvatar = $this->getHttpClient()->get(
                     "https://graph.microsoft.com/v1.0/me/photos/{$imageSize}/\$value",
                     [
@@ -191,24 +191,14 @@ class Provider extends AbstractProvider
      * holds the MIME type of the image. Without a size, Graph returns the largest
      * photo available.
      *
-     * @param  MicrosoftAvatarSize::SIZE_*|null  $size
      * @param  string|null  $token  Defaults to the access token of the user loaded with user().
      * @return ResponseInterface|null Null if there is no photo in that size.
      *
-     * @throws InvalidArgumentException If the size is not one of the MicrosoftAvatarSize constants.
      * @throws LogicException If no token is given and no user has been loaded yet.
      * @throws GuzzleException If the request failed, e.g. because the token has expired.
      */
-    public function getAvatarResponse(?string $size = null, ?string $token = null): ?ResponseInterface
+    public function getAvatarResponse(?MicrosoftAvatarSize $size = null, ?string $token = null): ?ResponseInterface
     {
-        if ($size !== null && !in_array($size, MicrosoftAvatarSize::ALL, true)) {
-            throw new InvalidArgumentException(sprintf(
-                'Invalid avatar size "%s". Use one of the %s constants.',
-                $size,
-                MicrosoftAvatarSize::class
-            ));
-        }
-
         $token ??= $this->user?->token;
 
         if ($token === null) {
@@ -219,7 +209,7 @@ class Provider extends AbstractProvider
             return $this->getHttpClient()->get(
                 $size === null
                     ? 'https://graph.microsoft.com/v1.0/me/photo/$value'
-                    : "https://graph.microsoft.com/v1.0/me/photos/{$size}/\$value",
+                    : "https://graph.microsoft.com/v1.0/me/photos/{$size->value}/\$value",
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'image/*',

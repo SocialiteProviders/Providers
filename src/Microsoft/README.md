@@ -259,7 +259,7 @@ The avatar handling changes in version 5:
 You can prepare for that now:
 
 - Do not use `MicrosoftUser` and `MicrosoftAvatar` in type hints.
-- Set `include_avatar_size` to one of the `MicrosoftAvatarSize` constants, e.g. `MicrosoftAvatarSize::SIZE_648` to keep the current size.
+- Set `include_avatar_size` to a `MicrosoftAvatarSize` case, e.g. `MicrosoftAvatarSize::Size648` to keep the current size.
 - Use `getAvatarResponse()` on the provider instead of `getContents()` and `getContentType()` of the `MicrosoftAvatar` object. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token or an outage, throws a Guzzle exception. The body of the response is the image as a stream, the `Content-Type` header holds its MIME type:
 
 ```php
@@ -271,7 +271,7 @@ use Symfony\Component\Mime\MimeTypes;
 $provider = Socialite::driver('microsoft');
 $user = $provider->user();
 
-$response = $provider->getAvatarResponse(MicrosoftAvatarSize::SIZE_240);
+$response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240);
 
 if ($response !== null) {
     $mimeType = trim(Str::before($response->getHeaderLine('Content-Type'), ';'));
