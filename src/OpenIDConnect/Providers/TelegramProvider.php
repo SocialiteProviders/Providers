@@ -50,10 +50,12 @@ class TelegramProvider extends Provider
             throw new InvalidArgumentException('JWT: Missing the Telegram user id claim; the profile scope must be granted.', 401);
         }
 
-        return parent::mapUserToObject($user)->map([
+        $mapped = parent::mapUserToObject($user);
+
+        return $mapped->map(array_merge($mapped->attributes, [
             'id'       => (string) $id,
             'nickname' => $user['preferred_username'] ?? null,
             'avatar'   => $user['picture'] ?? null,
-        ]);
+        ]));
     }
 }

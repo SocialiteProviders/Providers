@@ -113,6 +113,21 @@ class TelegramProviderTest extends TestCase
         $this->assertSame('1234123412341234123', $user->getRaw()['sub']);
     }
 
+    public function test_the_attributes_mapped_by_the_base_provider_are_kept(): void
+    {
+        $claims = [...$this->telegramClaims(), 'given_name' => 'John', 'family_name' => 'Doe'];
+
+        $provider = $this->makeProvider([], $this->telegramResponses($claims), null, TelegramProvider::class);
+
+        $user = $provider->user();
+
+        $this->assertSame('John', $user->given_name);
+        $this->assertSame('Doe', $user->family_name);
+        $this->assertSame('John Doe', $user->attributes['name']);
+        $this->assertSame('987654321', $user->attributes['id']);
+        $this->assertSame('johndoe', $user->attributes['nickname']);
+    }
+
     public function test_a_missing_email_does_not_trigger_a_userinfo_call(): void
     {
         $provider = $this->makeProvider([], $this->telegramResponses($this->telegramClaims()), null, TelegramProvider::class);
