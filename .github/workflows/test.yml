@@ -104,11 +104,15 @@ jobs:
               | select(.key | test("^(php|ext-|socialiteproviders/manager$)") | not)
               | "\(.key):\(.value)"' "src/$PROVIDER/composer.json")
 
+          # Naming the manager unlocks Socialite, which can otherwise hold back
+          # dependencies it shares with the provider.
+          manager=$(jq -r '.require["socialiteproviders/manager"]' "src/$PROVIDER/composer.json")
+
           if [ -n "$extra" ]; then
             echo "Installing provider dependencies:"
             echo "$extra"
             echo "$extra" | tr '\n' '\0' \
-              | xargs -0 composer require --no-interaction --prefer-dist --update-with-dependencies
+              | xargs -0 composer require --no-interaction --prefer-dist --update-with-all-dependencies "socialiteproviders/manager:$manager"
           else
             echo "No extra dependencies."
           fi
