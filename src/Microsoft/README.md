@@ -62,9 +62,28 @@ return Socialite::driver('microsoft')->redirect();
 
 ### ID token validation and key rollover
 
-When using the `openid` scope, Microsoft returns an `id_token` JWT. This provider validates the `id_token` signature and claims.
+When using the `openid` scope, Microsoft returns an `id_token` JWT. This provider validates the `id_token` signature and claims so it can expose `roles`, `groups`, and other claims.
 
 Microsoft (Entra ID / Azure AD) periodically rotates signing keys. During rollover there can be a short window where a token is signed with a new key that is not yet available from the published JWKS endpoints. To reduce intermittent login failures, the provider caches JWKS briefly and will refresh the JWKS and retry validation once when it encounters an unknown `kid`.
+
+If the key is still unknown after that, the login continues without the ID token claims and a warning is logged:
+
+- `getClaims()` returns `null`.
+- `$user->roles` and `$user->groups` are `null`, not `[]`. If you sync roles at login, skip the sync when they are `null`. `getRoles()` and `getGroups()` still return `[]`.
+- `$user->tenant` is `null`, even with `include_tenant_info`. Don't treat that as a personal account unless `getClaims()` is available.
+
+Any other validation failure, such as a bad signature, a wrong issuer or audience, or an expired token, always aborts the login. Set `validate_id_token` to `true` to also abort when the key is unknown:
+
+```php
+'microsoft' => [
+    'client_id' => env('MICROSOFT_CLIENT_ID'),
+    'client_secret' => env('MICROSOFT_CLIENT_SECRET'),
+    'redirect' => env('MICROSOFT_REDIRECT_URI'),
+    'validate_id_token' => true,
+],
+```
+
+The exception and the warning include the token `kid`, the `jwks_uri` and the available kids.
 
 ### Roles
 
@@ -85,7 +104,7 @@ Microsoft (Entra ID / Azure AD) periodically rotates signing keys. During rollov
 
 ### Claims
 
-`Socialite::driver('microsoft')->getClaims()` returns all claims from the validated ID token as a `\stdClass`, or `null` when no ID token is present (e.g. the `openid` scope was not requested). This gives access to any [optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) configured for the app registration:
+`Socialite::driver('microsoft')->getClaims()` returns all claims from the validated ID token as a `\stdClass`, or `null` when no ID token is present (e.g. the `openid` scope was not requested) or its signing key is unknown (see [above](#id-token-validation-and-key-rollover)). This gives access to any [optional claims](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference) configured for the app registration:
 
 ```php
 $user = Socialite::driver('microsoft')->user();

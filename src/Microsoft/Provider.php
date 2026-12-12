@@ -5,9 +5,12 @@ namespace SocialiteProviders\Microsoft;
 use Exception;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
+use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\RequestOptions;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Two\InvalidStateException;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
 use SocialiteProviders\Microsoft\MicrosoftUser as User;
@@ -25,6 +28,8 @@ class Provider extends AbstractProvider
     private ?array $jwtKeys = null;
 
     private ?\stdClass $claims = null;
+
+    private bool $claimsUnavailable = false;
 
     /**
      * The tenant id associated with personal Microsoft accounts (services like Xbox, Teams for Life, or Outlook).
@@ -100,7 +105,7 @@ class Provider extends AbstractProvider
 
         return $redirectUri === null ?
             $logoutUrl :
-            $logoutUrl . '?' . http_build_query(['post_logout_redirect_uri' => $redirectUri], '', '&', $this->encodingType);
+            $logoutUrl.'?'.http_build_query(['post_logout_redirect_uri' => $redirectUri], '', '&', $this->encodingType);
     }
 
     /**
@@ -113,7 +118,7 @@ class Provider extends AbstractProvider
             [
                 RequestOptions::HEADERS => [
                     'Accept'        => 'application/json',
-                    'Authorization' => 'Bearer ' . $token,
+                    'Authorization' => 'Bearer '.$token,
                 ],
                 RequestOptions::QUERY => [
                     '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_USER, $this->getConfig('fields', []))),
@@ -132,7 +137,7 @@ class Provider extends AbstractProvider
                     [
                         RequestOptions::HEADERS => [
                             'Accept'        => 'image/jpg',
-                            'Authorization' => 'Bearer ' . $token,
+                            'Authorization' => 'Bearer '.$token,
                         ],
                         RequestOptions::PROXY => $this->getConfig('proxy'),
                     ]
@@ -146,14 +151,17 @@ class Provider extends AbstractProvider
 
         $formattedResponse['tenant'] = null;
 
-        if ($this->getConfig('include_tenant_info', false) && ! $this->isConsumerTenant()) {
+        $this->getClaims();
+
+        // Without claims we can't tell whether this is a personal account, which has no organization.
+        if ($this->getConfig('include_tenant_info', false) && ! $this->claimsUnavailable && ! $this->isConsumerTenant()) {
 
             $responseTenant = $this->getHttpClient()->get(
                 'https://graph.microsoft.com/v1.0/organization',
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'application/json',
-                        'Authorization' => 'Bearer ' . $token,
+                        'Authorization' => 'Bearer '.$token,
                     ],
                     RequestOptions::QUERY => [
                         '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_TENANT, $this->getConfig('tenant_fields', []))),
@@ -165,8 +173,9 @@ class Provider extends AbstractProvider
             $formattedResponse['tenant'] = json_decode((string) $responseTenant->getBody(), true)['value'][0] ?? null;
         }
 
-        $formattedResponse['roles'] = $this->getRoles();
-        $formattedResponse['groups'] = $this->getGroups();
+        // null means unknown, so apps don't mistake it for a user without roles or groups.
+        $formattedResponse['roles'] = $this->claimsUnavailable ? null : $this->getRoles();
+        $formattedResponse['groups'] = $this->claimsUnavailable ? null : $this->getGroups();
 
         return $formattedResponse;
     }
@@ -233,15 +242,16 @@ class Provider extends AbstractProvider
             'fields',
             'tenant_fields',
             'proxy',
+            'validate_id_token',
         ];
     }
 
     /**
-     * Get all claims from the ID_TOKEN.
+     * Get all claims from the ID_TOKEN, or null if there is no ID_TOKEN or its signing key is unknown.
      */
     public function getClaims(): ?\stdClass
     {
-        if ($this->claims !== null) {
+        if ($this->claims !== null || $this->claimsUnavailable) {
             return $this->claims;
         }
 
@@ -303,7 +313,7 @@ class Provider extends AbstractProvider
      *
      * @return array
      *
-     * @throws \GuzzleHttp\Exception\GuzzleException
+     * @throws GuzzleException
      */
     private function getJWTKeys(): array
     {
@@ -313,7 +323,7 @@ class Provider extends AbstractProvider
     /**
      * Get public keys to verify id_token from jwks_uri, optionally forcing a refresh.
      *
-     * @throws \GuzzleHttp\Exception\GuzzleException
+     * @throws GuzzleException
      */
     private function getJWTKeysWithCache(bool $forceRefresh): array
     {
@@ -322,7 +332,7 @@ class Provider extends AbstractProvider
         }
 
         $jwksUri = $this->getOpenIdConfiguration()['jwks_uri'];
-        $cacheKey = 'socialite:microsoft:jwks-v2:' . sha1((string) $jwksUri);
+        $cacheKey = 'socialite:microsoft:jwks-v2:'.sha1((string) $jwksUri);
 
         $fetch = function () use ($jwksUri, $forceRefresh) {
             $options = [
@@ -341,12 +351,12 @@ class Provider extends AbstractProvider
             return json_decode((string) $response->getBody(), true);
         };
 
-        if (class_exists(\Illuminate\Support\Facades\Cache::class)) {
+        if (class_exists(Cache::class)) {
             if ($forceRefresh) {
-                \Illuminate\Support\Facades\Cache::forget($cacheKey);
+                Cache::forget($cacheKey);
             }
 
-            $this->jwtKeys = \Illuminate\Support\Facades\Cache::remember($cacheKey, self::JWKS_CACHE_TTL_SECONDS, $fetch);
+            $this->jwtKeys = Cache::remember($cacheKey, self::JWKS_CACHE_TTL_SECONDS, $fetch);
 
             return $this->jwtKeys;
         }
@@ -361,7 +371,7 @@ class Provider extends AbstractProvider
      *
      * @return array<string, mixed>
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @throws InvalidStateException
      */
     private function getOpenIdConfiguration(): array
     {
@@ -376,10 +386,10 @@ class Provider extends AbstractProvider
             //
             $discovery = sprintf('https://login.microsoftonline.com/%s/v2.0/.well-known/openid-configuration', $this->getConfig('tenant', 'common'));
 
-            $cacheKey = 'socialite:microsoft:openid-v2:' . sha1((string) $discovery);
+            $cacheKey = 'socialite:microsoft:openid-v2:'.sha1((string) $discovery);
 
-            if (class_exists(\Illuminate\Support\Facades\Cache::class)) {
-                $this->openIdConfiguration = \Illuminate\Support\Facades\Cache::remember($cacheKey, self::OPENID_CONFIGURATION_CACHE_TTL_SECONDS, function () use ($discovery) {
+            if (class_exists(Cache::class)) {
+                $this->openIdConfiguration = Cache::remember($cacheKey, self::OPENID_CONFIGURATION_CACHE_TTL_SECONDS, function () use ($discovery) {
                     $response = $this->getHttpClient()->get($discovery, [RequestOptions::PROXY => $this->getConfig('proxy')]);
 
                     return $this->decodeOpenIdConfiguration((string) $response->getBody());
@@ -403,7 +413,7 @@ class Provider extends AbstractProvider
      *
      * @return array<string, mixed>
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @throws InvalidStateException
      */
     private function decodeOpenIdConfiguration(string $body): array
     {
@@ -413,7 +423,7 @@ class Provider extends AbstractProvider
             throw new InvalidStateException("Failed to decode OpenID configuration. {$e->getMessage()}");
         }
 
-        if (!is_array($decoded) || !isset($decoded['jwks_uri'], $decoded['issuer'])) {
+        if (! is_array($decoded) || ! isset($decoded['jwks_uri'], $decoded['issuer'])) {
             throw new InvalidStateException('Invalid OpenID configuration: missing required keys (jwks_uri, issuer).');
         }
 
@@ -444,20 +454,22 @@ class Provider extends AbstractProvider
      * aud: MUST include client_id for this client.
      * exp: MUST time() < exp.
      *
-     * @param  string  $idToken
-     * @return mixed|\stdClass
+     * If the signing key is still unknown after refreshing the JWKS, null is returned,
+     * unless `validate_id_token` is enabled. Every other failure throws.
      *
-     * @throws \Laravel\Socialite\Two\InvalidStateException
+     * @param  string  $idToken
+     * @return \stdClass|null
+     *
+     * @throws InvalidStateException
      */
-    private function validate(string $idToken)
+    private function validate(string $idToken): ?\stdClass
     {
         // https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference
+        $jwtHeaders = null;
+
         try {
             [$headersB64, $payloadB64, $sig] = explode('.', $idToken);
             $jwtHeaders = JWT::jsonDecode(JWT::urlsafeB64Decode($headersB64));
-
-            // decode body without signature check
-            // $jwtPayload = JWT::jsonDecode(JWT::urlsafeB64Decode($payloadB64));
 
             // decode body with signature check
             $alg = $this->getTokenSigningAlgorithm($jwtHeaders);
@@ -467,7 +479,7 @@ class Provider extends AbstractProvider
             } catch (\UnexpectedValueException $e) {
                 // During Azure key rotation, tokens may be signed with a key that isn't yet present in the published JWKS.
                 // Refresh the JWKS once and retry to avoid intermittent validation failures.
-                if (str_contains($e->getMessage(), '"kid" invalid') && str_contains($e->getMessage(), 'unable to lookup correct key')) {
+                if ($this->isUnknownKeyException($e)) {
                     $jwtPayload = JWT::decode($idToken, JWK::parseKeySet($this->getJWTKeysWithCache(true), $alg), $headers);
                 } else {
                     throw $e;
@@ -496,7 +508,51 @@ class Provider extends AbstractProvider
 
             return $jwtPayload;
         } catch (Exception $e) {
-            throw new InvalidStateException("Error on validating id_token. {$e}");
+            if (! $this->isUnknownKeyException($e)) {
+                throw new InvalidStateException("Error on validating id_token. {$e->getMessage()}", 0, $e);
+            }
+
+            $exception = $this->unknownKeyException($e, $jwtHeaders);
+
+            if (filter_var($this->getConfig('validate_id_token', false), FILTER_VALIDATE_BOOLEAN)) {
+                throw $exception;
+            }
+
+            $this->claimsUnavailable = true;
+            $this->logUnknownKey($exception);
+
+            return null;
+        }
+    }
+
+    private function isUnknownKeyException(Exception $e): bool
+    {
+        return $e instanceof \UnexpectedValueException && str_contains($e->getMessage(), '"kid" invalid, unable to lookup correct key');
+    }
+
+    /**
+     * Add the token kid, jwks_uri and available kids to the message.
+     */
+    private function unknownKeyException(Exception $e, \stdClass $jwtHeaders): InvalidStateException
+    {
+        return new InvalidStateException(sprintf(
+            'Error on validating id_token. %s (kid=%s, jwks_uri=%s, available_kids=%s)',
+            $e->getMessage(),
+            $jwtHeaders->kid,
+            $this->getOpenIdConfiguration()['jwks_uri'],
+            implode(',', array_column($this->getJWTKeys()['keys'], 'kid'))
+        ), 0, $e);
+    }
+
+    private function logUnknownKey(InvalidStateException $exception): void
+    {
+        try {
+            Log::warning(
+                'Microsoft Socialite: id_token signing key is unknown; continuing without claims.',
+                ['message' => $exception->getMessage()]
+            );
+        } catch (\Throwable) {
+            // Logging must never break the sign-in.
         }
     }
 }
