@@ -2,6 +2,7 @@
 
 namespace SocialiteProviders\Tests\Microsoft;
 
+use Firebase\JWT\JWT;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
@@ -9,8 +10,12 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
 use Illuminate\Http\Request as HttpRequest;
+use Illuminate\Support\Facades\Cache;
 use InvalidArgumentException;
+use Laravel\Socialite\Two\InvalidStateException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\RequestInterface;
@@ -23,6 +28,8 @@ class MicrosoftProviderTest extends TestCase
 {
     private const AVATAR_URL = 'https://graph.microsoft.com/v1.0/me/photo/$value';
 
+    private static array $rsaKeys = [];
+
     /**
      * The requests sent by the provider, as recorded by Guzzle's history middleware.
      *
@@ -30,9 +37,321 @@ class MicrosoftProviderTest extends TestCase
      */
     private array $history = [];
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Cache::swap(new Repository(new ArrayStore));
+    }
+
+    protected function tearDown(): void
+    {
+        Cache::clearResolvedInstances();
+
+        parent::tearDown();
+    }
+
     protected function provider(): string
     {
         return Provider::class;
+    }
+
+    public function test_validate_id_token_is_an_additional_config_key(): void
+    {
+        $this->assertContains('validate_id_token', Provider::additionalConfigKeys());
+    }
+
+    public function test_user_returns_graph_profile_when_id_token_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims([
+            'roles'  => ['Admin'],
+            'groups' => ['group-1'],
+        ]), 'missing-kid');
+
+        $provider = $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ]);
+        $user = $provider->stateless()->user();
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertSame('Microsoft User', $user->getName());
+        $this->assertSame('microsoft.user@example.com', $user->getEmail());
+        $this->assertNull($user->roles);
+        $this->assertNull($user->groups);
+        // The mocked responses are used up, so validating again would fail here.
+        $this->assertNull($provider->getClaims());
+        $this->assertSame([], $provider->getRoles());
+    }
+
+    public function test_tenant_request_is_skipped_when_id_token_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims(), 'missing-kid');
+
+        // No response is queued for /organization, so requesting it would fail.
+        $user = $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ], ['include_tenant_info' => true])->stateless()->user();
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertNull($user->tenant);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: string}>
+     */
+    public static function invalidClaims(): array
+    {
+        return [
+            'wrong audience' => [['aud' => 'another-client'], 'aud on id_token does not match'],
+            'wrong issuer'   => [['iss' => 'https://evil.example.com'], 'iss on id_token does not match'],
+            'expired'        => [['exp' => time() - 3600], 'Expired token'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $claims
+     */
+    #[DataProvider('invalidClaims')]
+    public function test_invalid_claims_still_abort_the_sign_in(array $claims, string $message): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims($claims), 'kid-1');
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->callbackProvider($idToken, [$this->jwk('kid-1')])->stateless()->user();
+    }
+
+    public function test_bad_signature_still_aborts_the_sign_in(): void
+    {
+        [$header, , $signature] = explode('.', $this->encodeToken($this->idTokenClaims(), 'kid-1'));
+        $payload = JWT::urlsafeB64Encode(json_encode($this->idTokenClaims(['roles' => ['Admin']])));
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('Signature verification failed');
+
+        $this->callbackProvider("{$header}.{$payload}.{$signature}", [$this->jwk('kid-1')])->stateless()->user();
+    }
+
+    public function test_jwks_outage_still_aborts_the_sign_in(): void
+    {
+        $provider = $this->callbackProvider($this->encodeToken($this->idTokenClaims(), 'kid-1'), []);
+        $provider->setHttpClient($this->makeHttpClient([
+            new Response(200, [], json_encode([
+                'access_token' => 'access-token',
+                'id_token'     => $this->encodeToken($this->idTokenClaims(), 'kid-1'),
+            ])),
+            new Response(200, [], $this->fixture('user.json')),
+            new Response(200, [], json_encode($this->discoveryDocument())),
+            new Response(503),
+        ]));
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('503 Service Unavailable');
+
+        $provider->stateless()->user();
+    }
+
+    public function test_strict_validate_id_token_still_throws_when_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims(), 'missing-kid');
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('"kid" invalid');
+        $this->expectExceptionMessage('kid=missing-kid');
+        $this->expectExceptionMessage('jwks_uri=https://login.microsoftonline.com/common/discovery/v2.0/keys');
+        $this->expectExceptionMessage('available_kids=other-kid');
+
+        $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ], ['validate_id_token' => true])->stateless()->user();
+    }
+
+    public function test_valid_id_token_still_exposes_roles_and_groups(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims([
+            'roles'  => ['Admin'],
+            'groups' => ['group-1'],
+        ]), 'kid-1');
+
+        $user = $this->callbackProvider($idToken, [
+            $this->jwk('kid-1'),
+        ])->stateless()->user();
+
+        $this->assertSame(['Admin'], $user->roles);
+        $this->assertSame(['group-1'], $user->groups);
+    }
+
+    /**
+     * @param  array<int, array<string, string>>  $jwks
+     * @param  array<string, mixed>  $config
+     */
+    private function callbackProvider(string $idToken, array $jwks, array $config = []): Provider
+    {
+        $request = $this->makeRequest(['code' => 'auth-code', 'state' => 'state']);
+
+        /** @var Provider $provider */
+        $provider = $this->makeProvider($request, [
+            new Response(200, ['Content-Type' => 'application/json'], json_encode([
+                'access_token' => 'access-token',
+                'token_type'   => 'Bearer',
+                'expires_in'   => 3600,
+                'id_token'     => $idToken,
+            ])),
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode($this->discoveryDocument())),
+            // Unknown-kid path refreshes JWKS once; queue the same document twice.
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['keys' => $jwks])),
+            new Response(200, ['Content-Type' => 'application/json'], json_encode(['keys' => $jwks])),
+        ]);
+
+        $provider->setConfig(new Config(
+            static::CLIENT_ID,
+            static::CLIENT_SECRET,
+            static::REDIRECT_URI,
+            $config
+        ));
+
+        return $provider;
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     * @return array<string, mixed>
+     */
+    private function idTokenClaims(array $overrides = []): array
+    {
+        return array_merge([
+            'iss' => 'https://login.microsoftonline.com/tenant-123/v2.0',
+            'tid' => 'tenant-123',
+            'aud' => static::CLIENT_ID,
+            'sub' => 'microsoft-user-id',
+            'exp' => time() + 3600,
+            'iat' => time(),
+        ], $overrides);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function discoveryDocument(): array
+    {
+        return [
+            'issuer'                                => 'https://login.microsoftonline.com/{tenantid}/v2.0',
+            'jwks_uri'                              => 'https://login.microsoftonline.com/common/discovery/v2.0/keys',
+            'id_token_signing_alg_values_supported' => ['RS256'],
+        ];
+    }
+
+    /**
+     * @return array{private: string, n: string, e: string}
+     */
+    private static function rsaKey(): array
+    {
+        if (static::$rsaKeys === []) {
+            $resource = openssl_pkey_new([
+                'private_key_bits' => 2048,
+                'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            ]);
+
+            openssl_pkey_export($resource, $privatePem);
+            $details = openssl_pkey_get_details($resource);
+
+            static::$rsaKeys = [
+                'private' => $privatePem,
+                'n'       => rtrim(strtr(base64_encode($details['rsa']['n']), '+/', '-_'), '='),
+                'e'       => rtrim(strtr(base64_encode($details['rsa']['e']), '+/', '-_'), '='),
+            ];
+        }
+
+        return static::$rsaKeys;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function jwk(string $kid): array
+    {
+        $key = static::rsaKey();
+
+        return [
+            'kty' => 'RSA',
+            'use' => 'sig',
+            'alg' => 'RS256',
+            'kid' => $kid,
+            'n'   => $key['n'],
+            'e'   => $key['e'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $claims
+     */
+    private function encodeToken(array $claims, string $kid): string
+    {
+        return JWT::encode($claims, static::rsaKey()['private'], 'RS256', $kid);
+    }
+
+    private function providerWithAvatar(MockHandler $mock): Provider
+    {
+        /** @var Provider $provider */
+        $provider = $this->makeProvider();
+        $provider->setConfig(new Config(
+            static::CLIENT_ID,
+            static::CLIENT_SECRET,
+            static::REDIRECT_URI,
+            ['include_avatar' => true]
+        ));
+        $provider->setHttpClient(new Client(['handler' => HandlerStack::create($mock)]));
+
+        return $provider;
+    }
+
+    public function test_avatar_is_included_when_requested(): void
+    {
+        $mock = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+        ]);
+
+        $user = $this->providerWithAvatar($mock)->userFromToken('access-token');
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertSame(base64_encode('jpeg-bytes'), $user->user['avatar']);
+    }
+
+    /**
+     * @return array<string, array{0: Response|ConnectException}>
+     */
+    public static function failedAvatarResponses(): array
+    {
+        return [
+            'no photo (404)' => [
+                new Response(404),
+            ],
+            'graph outage (502)' => [
+                new Response(502),
+            ],
+            'network error' => [
+                new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL)),
+            ],
+        ];
+    }
+
+    #[DataProvider('failedAvatarResponses')]
+    public function test_failed_avatar_request_does_not_break_the_sign_in(Response|ConnectException $avatarResponse): void
+    {
+        $mock = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            $avatarResponse,
+        ]);
+
+        $user = $this->providerWithAvatar($mock)->userFromToken('access-token');
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertSame('microsoft.user@example.com', $user->getEmail());
+        $this->assertNull($user->user['avatar']);
+        $this->assertSame(0, $mock->count());
     }
 
     /**
@@ -81,24 +400,6 @@ class MicrosoftProviderTest extends TestCase
             'https://graph.microsoft.com/v1.0/me/photos/96x96/$value',
             (string) $this->history[0]['request']->getUri()
         );
-    }
-
-    /**
-     * @return array<string, array{0: Response|ConnectException}>
-     */
-    public static function failedAvatarResponses(): array
-    {
-        return [
-            'no photo (404)' => [
-                new Response(404),
-            ],
-            'graph outage (502)' => [
-                new Response(502),
-            ],
-            'network error' => [
-                new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL)),
-            ],
-        ];
     }
 
     #[DataProvider('failedAvatarResponses')]
