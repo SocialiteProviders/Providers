@@ -55,17 +55,88 @@ class MicrosoftProviderTest extends TestCase
             'groups' => ['group-1'],
         ]), 'missing-kid');
 
-        $user = $this->callbackProvider($idToken, [
+        $provider = $this->callbackProvider($idToken, [
             $this->jwk('other-kid'),
-        ])->stateless()->user();
+        ]);
+        $user = $provider->stateless()->user();
 
         $this->assertSame('microsoft-user-id', $user->getId());
         $this->assertSame('Microsoft User', $user->getName());
         $this->assertSame('microsoft.user@example.com', $user->getEmail());
-        $this->assertSame([], $user->roles);
-        $this->assertSame([], $user->groups);
-        $this->assertSame([], $user->getRaw()['roles']);
-        $this->assertSame([], $user->getRaw()['groups']);
+        $this->assertNull($user->roles);
+        $this->assertNull($user->groups);
+        // The mocked responses are used up, so validating again would fail here.
+        $this->assertNull($provider->getClaims());
+        $this->assertSame([], $provider->getRoles());
+    }
+
+    public function test_tenant_request_is_skipped_when_id_token_kid_is_unresolvable(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims(), 'missing-kid');
+
+        // No response is queued for /organization, so requesting it would fail.
+        $user = $this->callbackProvider($idToken, [
+            $this->jwk('other-kid'),
+        ], ['include_tenant_info' => true])->stateless()->user();
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertNull($user->tenant);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, mixed>, 1: string}>
+     */
+    public static function invalidClaims(): array
+    {
+        return [
+            'wrong audience' => [['aud' => 'another-client'], 'aud on id_token does not match'],
+            'wrong issuer'   => [['iss' => 'https://evil.example.com'], 'iss on id_token does not match'],
+            'expired'        => [['exp' => time() - 3600], 'Expired token'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $claims
+     */
+    #[DataProvider('invalidClaims')]
+    public function test_invalid_claims_still_abort_the_sign_in(array $claims, string $message): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims($claims), 'kid-1');
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage($message);
+
+        $this->callbackProvider($idToken, [$this->jwk('kid-1')])->stateless()->user();
+    }
+
+    public function test_bad_signature_still_aborts_the_sign_in(): void
+    {
+        [$header, , $signature] = explode('.', $this->encodeToken($this->idTokenClaims(), 'kid-1'));
+        $payload = JWT::urlsafeB64Encode(json_encode($this->idTokenClaims(['roles' => ['Admin']])));
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('Signature verification failed');
+
+        $this->callbackProvider("{$header}.{$payload}.{$signature}", [$this->jwk('kid-1')])->stateless()->user();
+    }
+
+    public function test_jwks_outage_still_aborts_the_sign_in(): void
+    {
+        $provider = $this->callbackProvider($this->encodeToken($this->idTokenClaims(), 'kid-1'), []);
+        $provider->setHttpClient($this->makeHttpClient([
+            new Response(200, [], json_encode([
+                'access_token' => 'access-token',
+                'id_token'     => $this->encodeToken($this->idTokenClaims(), 'kid-1'),
+            ])),
+            new Response(200, [], $this->fixture('user.json')),
+            new Response(200, [], json_encode($this->discoveryDocument())),
+            new Response(503),
+        ]));
+
+        $this->expectException(InvalidStateException::class);
+        $this->expectExceptionMessage('503 Service Unavailable');
+
+        $provider->stateless()->user();
     }
 
     public function test_strict_validate_id_token_still_throws_when_kid_is_unresolvable(): void
