@@ -5,6 +5,7 @@ namespace SocialiteProviders\Microsoft;
 use Exception;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
+use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\RequestOptions;
@@ -192,10 +193,11 @@ class Provider extends AbstractProvider
      *
      * @param  MicrosoftAvatarSize::SIZE_*|null  $size
      * @param  string|null  $token  Defaults to the access token of the user loaded with user().
-     * @return ResponseInterface|null Null if there is no photo in that size or the request failed.
+     * @return ResponseInterface|null Null if there is no photo in that size.
      *
      * @throws InvalidArgumentException If the size is not one of the MicrosoftAvatarSize constants.
      * @throws LogicException If no token is given and no user has been loaded yet.
+     * @throws GuzzleException If the request failed, e.g. because the token has expired.
      */
     public function getAvatarResponse(?string $size = null, ?string $token = null): ?ResponseInterface
     {
@@ -214,7 +216,7 @@ class Provider extends AbstractProvider
         }
 
         try {
-            $response = $this->getHttpClient()->get(
+            return $this->getHttpClient()->get(
                 $size === null
                     ? 'https://graph.microsoft.com/v1.0/me/photo/$value'
                     : "https://graph.microsoft.com/v1.0/me/photos/{$size}/\$value",
@@ -223,14 +225,17 @@ class Provider extends AbstractProvider
                         'Accept'        => 'image/*',
                         'Authorization' => 'Bearer ' . $token,
                     ],
-                    RequestOptions::PROXY => $this->getConfig('proxy'),
+                    RequestOptions::PROXY       => $this->getConfig('proxy'),
+                    RequestOptions::HTTP_ERRORS => true,
                 ]
             );
-        } catch (TransferException) {
-            return null;
-        }
+        } catch (ClientException $e) {
+            if ($e->getResponse()->getStatusCode() === 404) {
+                return null;
+            }
 
-        return $response->getStatusCode() === 200 ? $response : null;
+            throw $e;
+        }
     }
 
     public function getAccessTokenResponse($code)

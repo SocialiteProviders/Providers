@@ -149,6 +149,8 @@ if ($avatar !== null) {
 }
 ```
 
+This is deprecated. Use [`getAvatarResponse()`](#deprecations) on the provider instead.
+
 **During sign-in:** with `include_avatar`, the photo is fetched together with the user data. `include_avatar_size` sets the size. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, which is the default:
 
 ```php
@@ -264,7 +266,7 @@ You can prepare for that now:
 
 - Do not use `MicrosoftUser` and `MicrosoftAvatar` in type hints.
 - Set `include_avatar_size` to one of the `MicrosoftAvatarSize` constants, e.g. `MicrosoftAvatarSize::SIZE_648` to keep the current size.
-- Use `getAvatarResponse()` on the provider instead of `getContents()` and `getContentType()` of the `MicrosoftAvatar` object. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo or the request failed. The body of the response is the image as a stream, the `Content-Type` header holds its MIME type:
+- Use `getAvatarResponse()` on the provider instead of `getContents()` and `getContentType()` of the `MicrosoftAvatar` object. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token or an outage, throws a Guzzle exception. The body of the response is the image as a stream, the `Content-Type` header holds its MIME type:
 
 ```php
 use Illuminate\Support\Facades\Storage;

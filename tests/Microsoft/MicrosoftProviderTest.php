@@ -5,6 +5,7 @@ namespace SocialiteProviders\Tests\Microsoft;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -402,12 +403,32 @@ class MicrosoftProviderTest extends TestCase
         );
     }
 
-    #[DataProvider('failedAvatarResponses')]
-    public function test_get_avatar_response_returns_null_when_the_request_fails(Response|ConnectException $avatarResponse): void
+    public function test_get_avatar_response_returns_null_without_a_photo(): void
     {
-        $response = $this->providerWith([$avatarResponse])->getAvatarResponse(null, 'access-token');
+        $response = $this->providerWith([new Response(404)])->getAvatarResponse(null, 'access-token');
 
         $this->assertNull($response);
+    }
+
+    /**
+     * @return array<string, array{0: Response|ConnectException}>
+     */
+    public static function avatarErrors(): array
+    {
+        return [
+            'expired token (401)' => [new Response(401)],
+            'throttled (429)'     => [new Response(429)],
+            'graph outage (502)'  => [new Response(502)],
+            'network error'       => [new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL))],
+        ];
+    }
+
+    #[DataProvider('avatarErrors')]
+    public function test_get_avatar_response_throws_when_the_request_fails(Response|ConnectException $avatarResponse): void
+    {
+        $this->expectException(GuzzleException::class);
+
+        $this->providerWith([$avatarResponse], [], ['http_errors' => false])->getAvatarResponse(null, 'access-token');
     }
 
     public function test_get_avatar_response_returns_null_when_http_errors_are_disabled(): void
