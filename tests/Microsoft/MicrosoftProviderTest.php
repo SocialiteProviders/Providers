@@ -5,16 +5,22 @@ namespace SocialiteProviders\Tests\Microsoft;
 use Firebase\JWT\JWT;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
+use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Laravel\Socialite\Two\InvalidStateException;
+use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\RequestInterface;
 use SocialiteProviders\Manager\Config;
+use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
 use SocialiteProviders\Microsoft\Provider;
 use SocialiteProviders\Tests\TestCase;
 
@@ -23,6 +29,13 @@ class MicrosoftProviderTest extends TestCase
     private const AVATAR_URL = 'https://graph.microsoft.com/v1.0/me/photo/$value';
 
     private static array $rsaKeys = [];
+
+    /**
+     * The requests sent by the provider, as recorded by Guzzle's history middleware.
+     *
+     * @var array<int, array{request: RequestInterface, options: array<string, mixed>}>
+     */
+    private array $history = [];
 
     protected function setUp(): void
     {
@@ -363,5 +376,159 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame('microsoft.user@example.com', $user->getEmail());
         $this->assertNull($user->user['avatar']);
         $this->assertSame(0, $mock->count());
+    }
+
+    /**
+     * @param  array<int, Response|ConnectException>  $responses
+     * @param  array<string, mixed>  $config
+     * @param  array<string, mixed>  $clientOptions
+     */
+    private function providerWith(array $responses, array $config = [], array $clientOptions = [], ?HttpRequest $request = null): Provider
+    {
+        $stack = HandlerStack::create(new MockHandler($responses));
+        $stack->push(Middleware::history($this->history));
+
+        /** @var Provider $provider */
+        $provider = $this->makeProvider($request);
+        $provider->setConfig(new Config(static::CLIENT_ID, static::CLIENT_SECRET, static::REDIRECT_URI, $config));
+        $provider->setHttpClient(new Client(['handler' => $stack] + $clientOptions));
+
+        return $provider;
+    }
+
+    public function test_get_avatar_response_returns_the_largest_photo(): void
+    {
+        $response = $this->providerWith(
+            [new Response(200, ['Content-Type' => 'image/png'], 'png-bytes')]
+        )->getAvatarResponse(null, 'access-token');
+
+        $this->assertNotNull($response);
+        $this->assertSame('image/png', $response->getHeaderLine('Content-Type'));
+        $this->assertSame('png-bytes', (string) $response->getBody());
+
+        $request = $this->history[0]['request'];
+
+        $this->assertSame(self::AVATAR_URL, (string) $request->getUri());
+        $this->assertSame('image/*', $request->getHeaderLine('Accept'));
+        $this->assertSame('Bearer access-token', $request->getHeaderLine('Authorization'));
+    }
+
+    public function test_get_avatar_response_returns_the_photo_in_the_given_size(): void
+    {
+        $response = $this->providerWith(
+            [new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes')]
+        )->getAvatarResponse(MicrosoftAvatarSize::Size96, 'access-token');
+
+        $this->assertNotNull($response);
+        $this->assertSame(
+            'https://graph.microsoft.com/v1.0/me/photos/96x96/$value',
+            (string) $this->history[0]['request']->getUri()
+        );
+    }
+
+    public function test_get_avatar_response_returns_null_without_a_photo(): void
+    {
+        $response = $this->providerWith([new Response(404)])->getAvatarResponse(null, 'access-token');
+
+        $this->assertNull($response);
+    }
+
+    /**
+     * @return array<string, array{0: Response|ConnectException}>
+     */
+    public static function avatarErrors(): array
+    {
+        return [
+            'expired token (401)' => [new Response(401)],
+            'throttled (429)'     => [new Response(429)],
+            'graph outage (502)'  => [new Response(502)],
+            'network error'       => [new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL))],
+        ];
+    }
+
+    #[DataProvider('avatarErrors')]
+    public function test_get_avatar_response_throws_when_the_request_fails(Response|ConnectException $avatarResponse): void
+    {
+        $this->expectException(GuzzleException::class);
+
+        $this->providerWith([$avatarResponse], [], ['http_errors' => false])->getAvatarResponse(null, 'access-token');
+    }
+
+    public function test_get_avatar_response_returns_null_when_http_errors_are_disabled(): void
+    {
+        $response = $this->providerWith(
+            [new Response(404, ['Content-Type' => 'application/json'], '{"error":{}}')],
+            [],
+            ['http_errors' => false]
+        )->getAvatarResponse(null, 'access-token');
+
+        $this->assertNull($response);
+    }
+
+    public function test_get_avatar_response_uses_the_configured_proxy(): void
+    {
+        $this->providerWith(
+            [new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes')],
+            ['proxy' => 'http://proxy.example.com:8080']
+        )->getAvatarResponse(null, 'access-token');
+
+        $this->assertSame('http://proxy.example.com:8080', $this->history[0]['options']['proxy']);
+    }
+
+    public function test_get_avatar_response_reuses_the_token_of_the_loaded_user(): void
+    {
+        $provider = $this->providerWith(
+            [
+                new Response(200, ['Content-Type' => 'application/json'], '{"access_token":"user-token"}'),
+                new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+                new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+            ],
+            [],
+            [],
+            $this->makeRequest(['code' => 'auth-code'])
+        );
+
+        $provider->stateless()->user();
+        $response = $provider->getAvatarResponse();
+
+        $this->assertNotNull($response);
+        $this->assertSame(self::AVATAR_URL, (string) $this->history[2]['request']->getUri());
+        $this->assertSame('Bearer user-token', $this->history[2]['request']->getHeaderLine('Authorization'));
+    }
+
+    public function test_get_avatar_response_requires_a_token(): void
+    {
+        $provider = $this->providerWith([]);
+
+        $this->expectException(LogicException::class);
+
+        $provider->getAvatarResponse();
+    }
+
+    /**
+     * @return array<string, array{0: MicrosoftAvatarSize|string|null, 1: string}>
+     */
+    public static function configuredAvatarSizes(): array
+    {
+        return [
+            'default' => [null, '648x648'],
+            'string'  => ['120x120', '120x120'],
+            'enum'    => [MicrosoftAvatarSize::Size240, '240x240'],
+        ];
+    }
+
+    #[DataProvider('configuredAvatarSizes')]
+    public function test_include_avatar_uses_the_configured_size(MicrosoftAvatarSize|string|null $size, string $expected): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+        ], ['include_avatar' => true, 'include_avatar_size' => $size])->userFromToken('access-token');
+
+        $this->assertSame(base64_encode('jpeg-bytes'), $user->avatar);
+        $this->assertSame(
+            "https://graph.microsoft.com/v1.0/me/photos/{$expected}/\$value",
+            (string) $this->history[1]['request']->getUri()
+        );
     }
 }

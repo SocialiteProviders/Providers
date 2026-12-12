@@ -5,6 +5,7 @@ namespace SocialiteProviders\Microsoft;
 use Exception;
 use Firebase\JWT\JWK;
 use Firebase\JWT\JWT;
+use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\TransferException;
 use GuzzleHttp\RequestOptions;
@@ -12,6 +13,8 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Two\InvalidStateException;
+use LogicException;
+use Psr\Http\Message\ResponseInterface;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
 use SocialiteProviders\Microsoft\MicrosoftUser as User;
 
@@ -131,7 +134,8 @@ class Provider extends AbstractProvider
 
         if ($this->getConfig('include_avatar', false)) {
             try {
-                $imageSize = $this->getConfig('include_avatar_size', '648x648');
+                $imageSize = $this->getConfig('include_avatar_size', MicrosoftAvatarSize::Size648);
+                $imageSize = $imageSize instanceof MicrosoftAvatarSize ? $imageSize->value : $imageSize;
                 $responseAvatar = $this->getHttpClient()->get(
                     "https://graph.microsoft.com/v1.0/me/photos/{$imageSize}/\$value",
                     [
@@ -178,6 +182,50 @@ class Provider extends AbstractProvider
         $formattedResponse['groups'] = $this->claimsUnavailable ? null : $this->getGroups();
 
         return $formattedResponse;
+    }
+
+    /**
+     * Fetch the profile photo of a user from Microsoft Graph.
+     *
+     * The body of the response is the image as a stream, its Content-Type header
+     * holds the MIME type of the image. Without a size, Graph returns the largest
+     * photo available.
+     *
+     * @param  string|null  $token  Defaults to the access token of the user loaded with user().
+     * @return ResponseInterface|null Null if there is no photo in that size.
+     *
+     * @throws LogicException If no token is given and no user has been loaded yet.
+     * @throws GuzzleException If the request failed, e.g. because the token has expired.
+     */
+    public function getAvatarResponse(?MicrosoftAvatarSize $size = null, ?string $token = null): ?ResponseInterface
+    {
+        $token ??= $this->user?->token;
+
+        if ($token === null) {
+            throw new LogicException('No access token available. Load the user with user() first or pass a token.');
+        }
+
+        try {
+            return $this->getHttpClient()->get(
+                $size === null
+                    ? 'https://graph.microsoft.com/v1.0/me/photo/$value'
+                    : "https://graph.microsoft.com/v1.0/me/photos/{$size->value}/\$value",
+                [
+                    RequestOptions::HEADERS => [
+                        'Accept'        => 'image/*',
+                        'Authorization' => 'Bearer ' . $token,
+                    ],
+                    RequestOptions::PROXY       => $this->getConfig('proxy'),
+                    RequestOptions::HTTP_ERRORS => true,
+                ]
+            );
+        } catch (ClientException $e) {
+            if ($e->getResponse()->getStatusCode() === 404) {
+                return null;
+            }
+
+            throw $e;
+        }
     }
 
     public function getAccessTokenResponse($code)

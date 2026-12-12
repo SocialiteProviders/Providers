@@ -150,6 +150,21 @@ if ($avatar !== null) {
 }
 ```
 
+This is deprecated. Use `getAvatarResponse()` on the provider instead. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token, throws a Guzzle exception:
+
+```php
+use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
+
+$provider = Socialite::driver('microsoft');
+$user = $provider->user();
+
+$response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240);
+$binary = $response?->getBody()->getContents();
+$contentType = $response?->getHeaderLine('Content-Type');
+```
+
+Without a size, the largest available photo is returned. To use it without loading the user first, e.g. in a queued job, pass the access token as the second argument.
+
 **During sign-in:** with `include_avatar`, the photo is fetched together with the user data. `include_avatar_size` sets the size. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, which is the default:
 
 ```php
@@ -245,4 +260,3 @@ e.g. `'tenantType', 'technicalNotificationMails'` can be requested as such
 ### Refresh token
 By default Microsoft doesn't return a refresh token. But if you do need a refresh token you need to add the `offline_access` scope. 
 Adding the scope is done on the `redirect` method as is described in the Laravel [docs](https://laravel.com/docs/master/socialite#access-scopes).
-
