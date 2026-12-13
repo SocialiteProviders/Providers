@@ -142,9 +142,6 @@ class Provider extends AbstractProvider
             'shared_source'     => Arr::get($user, 'shared_source'),
             'game_ownership'    => Arr::get($user, 'game_ownership'),
             'parental_managed'  => Arr::get($user, 'parental_managed'),
-            'name'              => null,
-            'email'             => null,
-            'avatar'            => null,
         ]);
     }
 }

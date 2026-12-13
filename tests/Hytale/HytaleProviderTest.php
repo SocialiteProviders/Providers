@@ -247,6 +247,7 @@ class HytaleProviderTest extends TestCase
         $this->assertNull($user->game_ownership);
         $this->assertNull($user->parental_managed);
         $this->assertNull($user->getEmail());
+        $this->assertNull($user->getName());
         $this->assertNull($user->getAvatar());
     }
 
