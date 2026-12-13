@@ -3,10 +3,10 @@
 namespace SocialiteProviders\VKID;
 
 use GuzzleHttp\RequestOptions;
+use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Str;
 use Laravel\Socialite\Two\InvalidStateException;
 use RuntimeException;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
@@ -30,6 +30,11 @@ class Provider extends AbstractProvider
     protected $scopeSeparator = ' ';
 
     /**
+     * {@inheritdoc}
+     */
+    protected $usesPKCE = true;
+
+    /**
      * Cached OAuth callback payload (supports both query params and `payload` JSON).
      *
      * @var array{code?: ?string, state?: ?string, device_id?: ?string, type?: ?string}|null
@@ -42,7 +47,6 @@ class Provider extends AbstractProvider
     public static function additionalConfigKeys()
     {
         return [
-            'confidential',
             'pkce_ttl',
             'cache_store',
             'cache_prefix',
@@ -52,15 +56,17 @@ class Provider extends AbstractProvider
     /**
      * {@inheritdoc}
      *
-     * Always send `state` (required by VK ID, min 32 chars) even when using
-     * `stateless()`, and store PKCE verifier in cache instead of the session.
+     * VK ID requires `state` (at least 32 characters) even when the driver is
+     * stateless. Session flows keep the PKCE verifier in the session; only
+     * `stateless()` stores it in the cache, keyed by that `state`.
      */
     public function redirect()
     {
-        $state = $this->parameters['state'] ?? $this->getState();
-        $this->parameters['state'] = $state;
+        if (! $this->isStateless()) {
+            return parent::redirect();
+        }
 
-        return new RedirectResponse($this->getAuthUrl($state));
+        return new RedirectResponse($this->getAuthUrl($this->getState()));
     }
 
     /**
@@ -84,78 +90,78 @@ class Provider extends AbstractProvider
      */
     protected function getCodeFields($state = null)
     {
-        $state = (string) ($this->parameters['state'] ?? $state ?? $this->getState());
-        $this->parameters['state'] = $state;
+        if (! $this->isStateless()) {
+            return parent::getCodeFields($state);
+        }
 
-        $verifier = $this->generateCodeVerifier();
+        $verifier = $this->getCodeVerifier();
+
+        $fields = array_merge([
+            'client_id'     => $this->clientId,
+            'redirect_uri'  => $this->redirectUrl,
+            'scope'         => $this->formatScopes($this->getScopes(), $this->scopeSeparator),
+            'response_type' => 'code',
+            'state'         => $state ?: $this->getState(),
+        ], $this->parameters);
+
+        $fields['state'] = (string) $fields['state'];
+        $fields['code_challenge'] = $this->codeChallengeS256($verifier);
+        $fields['code_challenge_method'] = $this->getCodeChallengeMethod();
+
         $this->cache()->put(
-            $this->pkceCacheKey($state),
+            $this->pkceCacheKey($fields['state']),
             $verifier,
             now()->addMinutes((int) $this->getConfig('pkce_ttl', 10))
         );
 
-        $fields = [
-            'client_id'             => $this->clientId,
-            'redirect_uri'          => $this->redirectUrl,
-            'scope'                 => $this->formatScopes($this->getScopes(), $this->scopeSeparator),
-            'response_type'         => 'code',
-            'state'                 => $state,
-            'code_challenge'        => $this->codeChallengeS256($verifier),
-            'code_challenge_method' => 'S256',
-        ];
-
-        $custom = Arr::except($this->parameters, [
-            'client_id',
-            'redirect_uri',
-            'scope',
-            'response_type',
-            'state',
-            'code_challenge',
-            'code_challenge_method',
-        ]);
-
-        return array_merge($fields, $custom);
+        return $fields;
     }
 
     /**
      * {@inheritdoc}
-     *
-     * VK ID rejects unknown/incorrect token parameters with HTTP 404.
-     * Public apps must not send classic OAuth `client_secret`; confidential
-     * apps send `service_token` instead (enable via config `confidential`).
      */
     protected function getTokenFields($code)
     {
         $payload = $this->callbackPayload();
-        $state = (string) ($payload['state'] ?? '');
-        $deviceId = (string) ($payload['device_id'] ?? '');
+        $deviceId = $payload['device_id'] ?? null;
 
-        if ($state === '') {
-            throw new InvalidStateException('VK ID: missing state in callback.');
+        if (! is_string($deviceId) || $deviceId === '') {
+            throw new RuntimeException('VK ID: missing device_id in callback.');
         }
 
-        if ($deviceId === '') {
-            throw new InvalidStateException('VK ID: missing device_id in callback.');
+        $state = $payload['state'] ?? null;
+
+        if ($this->isStateless()) {
+            if (! is_string($state) || $state === '') {
+                throw new RuntimeException('VK ID: missing state in callback.');
+            }
+
+            $verifier = $this->cache()->pull($this->pkceCacheKey($state));
+
+            if (! is_string($verifier) || $verifier === '') {
+                throw new InvalidStateException('VK ID: authorization timed out. Please try again.');
+            }
+
+            $fields = array_merge([
+                'grant_type'    => 'authorization_code',
+                'client_id'     => $this->clientId,
+                'client_secret' => $this->clientSecret,
+                'code'          => $code,
+                'redirect_uri'  => $this->redirectUrl,
+            ], $this->parameters);
+
+            $fields['code_verifier'] = $verifier;
+            $fields['device_id'] = $deviceId;
+            $fields['state'] = $state;
+
+            return $fields;
         }
 
-        $verifier = $this->cache()->pull($this->pkceCacheKey($state));
+        $fields = parent::getTokenFields($code);
+        $fields['device_id'] = $deviceId;
 
-        if (! is_string($verifier) || $verifier === '') {
-            throw new InvalidStateException('VK ID: authorization timed out. Please try again.');
-        }
-
-        $fields = [
-            'grant_type'    => 'authorization_code',
-            'code'          => (string) $code,
-            'code_verifier' => $verifier,
-            'redirect_uri'  => $this->redirectUrl,
-            'client_id'     => $this->clientId,
-            'device_id'     => $deviceId,
-            'state'         => $state,
-        ];
-
-        if ($this->shouldSendServiceToken()) {
-            $fields['service_token'] = $this->clientSecret;
+        if (is_string($state) && $state !== '') {
+            $fields['state'] = $state;
         }
 
         return $fields;
@@ -177,30 +183,54 @@ class Provider extends AbstractProvider
 
     /**
      * {@inheritdoc}
+     *
+     * VK ID may return `state` inside a `payload` JSON body rather than the
+     * query string. Compare that value with the session, same as the verifier.
+     */
+    protected function hasInvalidState()
+    {
+        if ($this->isStateless()) {
+            return false;
+        }
+
+        $state = $this->request->session()->pull('state');
+        $requestState = $this->callbackPayload()['state'] ?? null;
+
+        return empty($state) || ! is_string($requestState) || ! hash_equals($state, $requestState);
+    }
+
+    /**
+     * {@inheritdoc}
      */
     protected function getUserByToken($token)
     {
         $response = $this->getHttpClient()->post('https://id.vk.ru/oauth2/user_info', [
-            RequestOptions::HEADERS => ['Accept' => 'application/json'],
+            RequestOptions::HEADERS     => ['Accept' => 'application/json'],
             RequestOptions::FORM_PARAMS => [
                 'access_token' => is_array($token) ? $token['access_token'] : $token,
                 'client_id'    => $this->clientId,
             ],
             RequestOptions::HTTP_ERRORS => false,
-            RequestOptions::TIMEOUT => 15,
         ]);
 
         $contents = (string) $response->getBody();
-        $response = json_decode($contents, true);
+        $decoded = json_decode($contents, true);
 
-        if (! is_array($response) || ! isset($response['user'])) {
+        if (! is_array($decoded)) {
             throw new RuntimeException(sprintf(
                 'Invalid JSON response from VK: %s',
                 $contents
             ));
         }
 
-        return $response['user'];
+        if (! isset($decoded['user']) || ! is_array($decoded['user'])) {
+            throw new RuntimeException(sprintf(
+                'VK ID user_info error: %s',
+                $this->userInfoErrorMessage($decoded, $contents)
+            ));
+        }
+
+        return $decoded['user'];
     }
 
     /**
@@ -209,20 +239,11 @@ class Provider extends AbstractProvider
     protected function mapUserToObject(array $user)
     {
         return (new User)->setRaw($user)->map([
-            'id'       => (string) Arr::get($user, 'user_id'),
-            'nickname' => null,
-            'name'     => trim(Arr::get($user, 'first_name').' '.Arr::get($user, 'last_name')) ?: null,
-            'email'    => Arr::get($user, 'email'),
-            'avatar'   => Arr::get($user, 'avatar'),
+            'id'     => (string) Arr::get($user, 'user_id'),
+            'name'   => trim((string) Arr::get($user, 'first_name').' '.(string) Arr::get($user, 'last_name')) ?: null,
+            'email'  => Arr::get($user, 'email'),
+            'avatar' => Arr::get($user, 'avatar'),
         ]);
-    }
-
-    /**
-     * {@inheritdoc}
-     */
-    protected function getState()
-    {
-        return Str::random(40);
     }
 
     /**
@@ -267,19 +288,7 @@ class Provider extends AbstractProvider
     }
 
     /**
-     * @return bool
-     */
-    protected function shouldSendServiceToken()
-    {
-        if (! is_string($this->clientSecret) || $this->clientSecret === '') {
-            return false;
-        }
-
-        return (bool) $this->getConfig('confidential', false);
-    }
-
-    /**
-     * @return \Illuminate\Contracts\Cache\Repository
+     * @return Repository
      */
     protected function cache()
     {
@@ -293,27 +302,39 @@ class Provider extends AbstractProvider
     }
 
     /**
-     * @param  int  $length
-     * @return string
-     */
-    protected function generateCodeVerifier($length = 64)
-    {
-        $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-        $verifier = '';
-
-        for ($i = 0; $i < $length; $i++) {
-            $verifier .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-        }
-
-        return $verifier;
-    }
-
-    /**
      * @param  string  $verifier
      * @return string
      */
     protected function codeChallengeS256($verifier)
     {
         return rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+    }
+
+    /**
+     * @param  array<string, mixed>  $decoded
+     */
+    protected function userInfoErrorMessage(array $decoded, string $contents): string
+    {
+        $message = $decoded['error_description'] ?? null;
+
+        if (is_string($message) && $message !== '') {
+            return $message;
+        }
+
+        $error = $decoded['error'] ?? null;
+
+        if (is_string($error) && $error !== '') {
+            return $error;
+        }
+
+        if (is_array($error)) {
+            $nested = $error['error_msg'] ?? $error['error_description'] ?? null;
+
+            if (is_string($nested) && $nested !== '') {
+                return $nested;
+            }
+        }
+
+        return $contents;
     }
 }

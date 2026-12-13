@@ -20,13 +20,7 @@ Please see the [Base Installation Guide](https://socialiteproviders.com/usage/),
   'client_secret' => env('VKID_CLIENT_SECRET'),
   'redirect' => env('VKID_REDIRECT_URI'),
 
-  // Public apps (default): leave false. Do not send classic client_secret —
-  // VK ID returns HTTP 404 for public apps when it is present.
-  // Confidential apps: set true and put the *service token* in client_secret;
-  // it is sent as service_token on token exchange.
-  'confidential' => env('VKID_CONFIDENTIAL', false),
-
-  // Optional PKCE cache tuning (used for both session and stateless flows)
+  // Optional. Used only by stateless() to store the PKCE verifier.
   // 'pkce_ttl' => 10,
   // 'cache_store' => 'redis',
   // 'cache_prefix' => 'socialite:vkid:pkce:',
@@ -81,15 +75,19 @@ return Socialite::driver('vkid')->redirect();
 
 ### Stateless / API / SPA
 
-PKCE `code_verifier` is stored in the application cache (not the session), so `stateless()` works for API and SPA callbacks. VK ID still requires a `state` parameter (≥ 32 characters); this provider always sends one.
+`stateless()` skips Socialite's session `state` check. The PKCE `code_verifier` is stored in the application cache and looked up by the `state` from the callback, so a callback URL started in one browser can complete login in another if that `state` is reused.
+
+Tie `state` to the client that started the login and check it yourself before calling `user()`. VK ID still requires `state` (at least 32 characters); this provider always sends one.
+
+Use a shared cache between the redirect and the callback (for example Redis). The `array` store and a per-server `file` store will not survive that hop.
+
+The usual session flow is unchanged: the verifier stays in the session, and cache is not used.
 
 ```php
 return Socialite::driver('vkid')->stateless()->redirect();
 
 $user = Socialite::driver('vkid')->stateless()->user();
 ```
-
-Ensure a shared cache store is available between the redirect and callback requests (for example Redis).
 
 ### Returned User fields
 - ``id``
