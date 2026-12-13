@@ -34,7 +34,6 @@ class ConfiguredScopesTest extends TestCase
         ]);
     }
 
-    // Socialite also hands the configured scopes to scopes() when it builds the driver.
     public function test_scopes_configured_as_a_string_are_requested_once(): void
     {
         $this->assertSame(['openid', 'profile', 'groups'], Socialite::driver('oidc_string')->getScopes());
