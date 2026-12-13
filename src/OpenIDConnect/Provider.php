@@ -150,12 +150,15 @@ class Provider extends AbstractProvider
     public function getScopes(): array
     {
         $configured = $this->parseList($this->getConfig('scopes'));
+        // Socialite passes the configured scopes to scopes() as well, so a
+        // string config arrives here as one item until it is split.
+        $fluent = $this->parseList(implode(' ', $this->scopes));
 
         // Configured scopes replace the defaults (so an OP without `profile`
         // can be narrowed down) but keep anything added via fluent scopes().
         $scopes = $configured === []
-            ? $this->scopes
-            : array_merge($configured, array_diff($this->scopes, self::DEFAULT_SCOPES));
+            ? $fluent
+            : array_merge($configured, array_diff($fluent, self::DEFAULT_SCOPES));
 
         // Without `openid` the OP returns no id_token at all.
         array_unshift($scopes, 'openid');
