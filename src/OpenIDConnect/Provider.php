@@ -16,6 +16,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Laravel\Socialite\Two\InvalidStateException;
 use SocialiteProviders\Manager\Config;
 use SocialiteProviders\Manager\Contracts\ConfigInterface;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
@@ -435,7 +436,7 @@ class Provider extends AbstractProvider
         }
 
         if ($this->hasInvalidState()) {
-            throw new InvalidArgumentException('Callback: invalid state.', 401);
+            throw new InvalidStateException('Callback: invalid state.', 401);
         }
 
         if (! $this->request->filled('code')) {

@@ -4,6 +4,7 @@ namespace SocialiteProviders\Tests\OpenIDConnect\Unit;
 
 use GuzzleHttp\Psr7\Response;
 use InvalidArgumentException;
+use Laravel\Socialite\Two\InvalidStateException;
 use SocialiteProviders\Tests\OpenIDConnect\Support\InteractsWithOidc;
 use SocialiteProviders\Tests\OpenIDConnect\TestCase;
 
@@ -35,8 +36,21 @@ class CallbackGuardTest extends TestCase
             ['code' => 'the-auth-code', 'state' => 'attacker-state'],
         ));
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InvalidStateException::class);
         $this->expectExceptionMessage('invalid state');
+        $this->expectExceptionCode(401);
+
+        $provider->user();
+    }
+
+    public function test_a_replayed_callback_is_rejected_as_invalid_state(): void
+    {
+        $provider = $this->makeProvider([], [], $this->callbackRequest(
+            ['code' => 'the-auth-code', 'state' => static::$opState],
+            session: [],
+        ));
+
+        $this->expectException(InvalidStateException::class);
 
         $provider->user();
     }
