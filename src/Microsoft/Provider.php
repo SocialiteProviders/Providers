@@ -8,6 +8,7 @@ use Firebase\JWT\JWT;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\TransferException;
+use GuzzleHttp\Psr7\Query;
 use GuzzleHttp\RequestOptions;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
@@ -84,11 +85,27 @@ class Provider extends AbstractProvider
     }
 
     /**
-     * The Microsoft Graph URL of the signed-in user.
+     * The Microsoft Graph URL of the signed-in user, without a query string.
      */
     protected function getGraphUrl(): string
     {
-        return rtrim($this->getConfig('graph_url', 'https://graph.microsoft.com/v1.0/me'), '/');
+        return rtrim(explode('?', $this->getConfig('graph_url', 'https://graph.microsoft.com/v1.0/me'), 2)[0], '/');
+    }
+
+    /**
+     * The query of the user request. A query string in graph_url is kept and its $select is added to the default fields.
+     */
+    private function getUserQuery(): array
+    {
+        $query = Query::parse((string) parse_url($this->getConfig('graph_url', ''), PHP_URL_QUERY));
+
+        $query['$select'] = implode(',', array_unique(array_filter(array_merge(
+            self::DEFAULT_FIELDS_USER,
+            explode(',', $query['$select'] ?? ''),
+            $this->getConfig('fields', [])
+        ))));
+
+        return $query;
     }
 
     protected function getAuthUrl($state): string
@@ -129,9 +146,7 @@ class Provider extends AbstractProvider
                     'Accept'        => 'application/json',
                     'Authorization' => 'Bearer '.$token,
                 ],
-                RequestOptions::QUERY => [
-                    '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_USER, $this->getConfig('fields', []))),
-                ],
+                RequestOptions::QUERY => $this->getUserQuery(),
                 RequestOptions::PROXY => $this->getConfig('proxy'),
             ]
         );

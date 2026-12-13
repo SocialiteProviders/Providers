@@ -601,6 +601,43 @@ class MicrosoftProviderTest extends TestCase
         ));
     }
 
+    public function test_graph_url_query_is_kept_for_the_user_request_only(): void
+    {
+        $provider = $this->providerWith([
+            new Response(200, [], $this->fixture('user.json')),
+            new Response(200, [], 'jpeg-bytes'),
+            new Response(200, [], json_encode(['value' => [['displayName' => 'Example']]])),
+            new Response(200, [], 'jpeg-bytes'),
+        ], [
+            'graph_url'           => 'https://graph.example.test/v1.0/me?$select=id,companyName&$expand=manager',
+            'fields'              => ['accountEnabled'],
+            'include_avatar'      => true,
+            'include_tenant_info' => true,
+        ]);
+
+        $provider->userFromToken('access-token');
+        $provider->getAvatarResponse(null, 'access-token');
+
+        $uris = array_map(fn (array $entry) => $entry['request']->getUri(), $this->history);
+
+        $this->assertSame([
+            'https://graph.example.test/v1.0/me',
+            'https://graph.example.test/v1.0/me/photos/648x648/$value',
+            'https://graph.example.test/v1.0/organization',
+            'https://graph.example.test/v1.0/me/photo/$value',
+        ], array_map(fn ($uri) => (string) $uri->withQuery(''), $uris));
+
+        $query = $this->queryParams((string) $uris[0]);
+        $fields = explode(',', $query['$select']);
+
+        $this->assertSame('manager', $query['$expand']);
+        $this->assertContains('companyName', $fields);
+        $this->assertContains('accountEnabled', $fields);
+        $this->assertContains('userPrincipalName', $fields);
+        $this->assertSame(array_unique($fields), $fields);
+        $this->assertSame('', $uris[1]->getQuery());
+    }
+
     public function test_principal_name_and_mail_accessors(): void
     {
         $user = $this->makeProvider(null, [

@@ -62,7 +62,7 @@ return Socialite::driver('microsoft')->redirect();
 
 ### Custom endpoints
 
-`base_url` and `graph_url` point the provider at a [national cloud](https://learn.microsoft.com/en-us/entra/identity-platform/authentication-national-cloud) or a local mock. `graph_url` is the full URL of the `/me` endpoint. The photo and tenant URLs are derived from it. For example, for US Government:
+`base_url` and `graph_url` point the provider at a [national cloud](https://learn.microsoft.com/en-us/entra/identity-platform/authentication-national-cloud) or a local mock. `graph_url` is the full URL of the `/me` endpoint. The photo and tenant URLs are derived from it. Fields in a `$select` query are requested in addition to the default ones. For example, for US Government:
 
 ```php
 'microsoft' => [
