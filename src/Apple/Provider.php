@@ -527,7 +527,7 @@ class Provider extends AbstractProvider
         return $this->getHttpClient()->post($this->getTokenUrl(), [
             RequestOptions::FORM_PARAMS => [
                 'client_id'       => $this->clientId,
-                'client_secret'   => $this->clientSecret,
+                'client_secret'   => $this->getClientSecret(),
                 'grant_type'      => 'refresh_token',
                 'refresh_token'   => $refreshToken,
             ],
