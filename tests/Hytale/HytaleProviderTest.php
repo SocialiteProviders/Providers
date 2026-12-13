@@ -142,6 +142,77 @@ class HytaleProviderTest extends TestCase
         $this->assertSame('the-code-verifier', $body['code_verifier']);
     }
 
+    public function test_refresh_authenticates_with_http_basic_and_returns_the_rotated_token(): void
+    {
+        $handler = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], (string) json_encode([
+                'access_token'  => 'new-access-token',
+                'refresh_token' => 'new-refresh-token',
+                'expires_in'    => 3600,
+            ])),
+        ]);
+
+        $provider = new Provider(
+            $this->makeRequestWithSession(),
+            static::CLIENT_ID,
+            static::CLIENT_SECRET,
+            static::REDIRECT_URI
+        );
+        $provider->setHttpClient(new Client(['handler' => HandlerStack::create($handler)]));
+
+        $token = $provider->refreshToken('refresh-token');
+
+        $request = $handler->getLastRequest();
+
+        $this->assertSame(
+            'Basic '.base64_encode(static::CLIENT_ID.':'.static::CLIENT_SECRET),
+            $request->getHeaderLine('Authorization')
+        );
+
+        parse_str((string) $request->getBody(), $body);
+
+        $this->assertArrayNotHasKey('client_id', $body);
+        $this->assertArrayNotHasKey('client_secret', $body);
+        $this->assertSame('refresh_token', $body['grant_type']);
+        $this->assertSame('refresh-token', $body['refresh_token']);
+
+        $this->assertSame('new-access-token', $token->token);
+        $this->assertSame('new-refresh-token', $token->refreshToken);
+        $this->assertSame(3600, $token->expiresIn);
+    }
+
+    public function test_public_client_refresh_sends_client_id_in_the_body(): void
+    {
+        $handler = new MockHandler([
+            new Response(200, ['Content-Type' => 'application/json'], (string) json_encode([
+                'access_token'  => 'new-access-token',
+                'refresh_token' => 'new-refresh-token',
+                'expires_in'    => 3600,
+            ])),
+        ]);
+
+        $provider = new Provider(
+            $this->makeRequestWithSession(),
+            static::CLIENT_ID,
+            '',
+            static::REDIRECT_URI
+        );
+        $provider->setHttpClient(new Client(['handler' => HandlerStack::create($handler)]));
+
+        $provider->refreshToken('refresh-token');
+
+        $request = $handler->getLastRequest();
+
+        $this->assertSame('', $request->getHeaderLine('Authorization'));
+
+        parse_str((string) $request->getBody(), $body);
+
+        $this->assertSame(static::CLIENT_ID, $body['client_id']);
+        $this->assertArrayNotHasKey('client_secret', $body);
+        $this->assertSame('refresh_token', $body['grant_type']);
+        $this->assertSame('refresh-token', $body['refresh_token']);
+    }
+
     public function test_user_is_mapped_from_the_api_response(): void
     {
         $handler = new MockHandler([

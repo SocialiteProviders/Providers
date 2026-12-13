@@ -49,9 +49,37 @@ class Provider extends AbstractProvider
     {
         $fields = $this->getTokenFields($code);
 
+        return $this->requestToken(
+            array_diff_key($fields, array_flip(['client_id', 'client_secret'])),
+            $this->getTokenHeaders($code)
+        );
+    }
+
+    /**
+     * The refresh grant authenticates the client the same way as the code
+     * exchange. Hytale rotates the refresh token on every use, so the caller
+     * must replace the stored token with the one returned here.
+     *
+     * {@inheritdoc}
+     */
+    protected function getRefreshTokenResponse($refreshToken)
+    {
+        return $this->requestToken([
+            'grant_type'    => 'refresh_token',
+            'refresh_token' => $refreshToken,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $formParams
+     * @param  array<string, string>  $headers
+     * @return array<string, mixed>
+     */
+    private function requestToken(array $formParams, array $headers = ['Accept' => 'application/json'])
+    {
         $options = [
-            RequestOptions::HEADERS     => $this->getTokenHeaders($code),
-            RequestOptions::FORM_PARAMS => array_diff_key($fields, array_flip(['client_id', 'client_secret'])),
+            RequestOptions::HEADERS     => $headers,
+            RequestOptions::FORM_PARAMS => $formParams,
         ];
 
         if (! empty($this->clientSecret)) {

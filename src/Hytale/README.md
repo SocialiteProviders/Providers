@@ -103,7 +103,24 @@ $user = Socialite::driver('hytale')->user();
 
 ### Refresh tokens
 
-Refresh tokens are opt-in: enabled for your client in the portal, then requested with the `offline` scope. The provider does not use them — Socialite's `user()` is a login flow, not an API session. If you need to re-check `shared_source` later, send the user through the flow again.
+Refresh tokens are opt-in: a staff member enables them for your client in the portal, either as optional or required for the user, and you request the `offline` scope. When the grant is optional and the user declines it, the token response carries no refresh token.
+
+```php
+return Socialite::driver('hytale')
+    ->scopes(['offline'])
+    ->redirect();
+```
+
+The refresh grant authenticates the client the same way as the code exchange: HTTP Basic for confidential clients, `client_id` in the body for public ones.
+
+```php
+$token = Socialite::driver('hytale')->refreshToken($refreshToken);
+
+// Store $token->refreshToken: the token you sent is now invalid.
+$user = Socialite::driver('hytale')->userFromToken($token->token);
+```
+
+Hytale rotates the refresh token on every use, and the previous one stops working, so always persist the returned value. A refresh token lives for 30 days and each refresh restarts that window. Claims are recomputed on refresh, which makes `userFromToken()` the way to re-check `shared_source` later; if the game profile the user picked was deleted, the refresh is refused and they must sign in again.
 
 ### Security notes
 
