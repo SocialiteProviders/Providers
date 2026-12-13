@@ -23,8 +23,12 @@ Then, you need to add your bot's configuration to `config/services.php`. The bot
     'client_id' => null,
     'client_secret' => env('TELEGRAM_TOKEN'),
     'redirect' => env('TELEGRAM_REDIRECT_URI'),
+    // Optional: how long initData stays valid, in seconds (default 86400).
+    'max_age' => env('TELEGRAM_WEBAPP_MAX_AGE'),
 ],
 ```
+
+initData older than `max_age` is rejected, as Telegram [recommends](https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app), and nothing validates while `client_secret` is empty.
 
 ### Add provider event listener
 
