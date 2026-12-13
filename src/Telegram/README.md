@@ -5,7 +5,7 @@ composer require socialiteproviders/telegram
 ```
 
 > [!NOTE]
-> This provider uses the [legacy Telegram Login Widget](https://core.telegram.org/widgets/login-legacy). For new projects, consider [Log In with Telegram](https://core.telegram.org/bots/telegram-login) over OpenID Connect, available as the `telegram` shorthand of the [OpenID Connect provider](https://socialiteproviders.com/OpenIDConnect/).
+> This provider uses the [legacy Telegram Login Widget](https://core.telegram.org/widgets/login-legacy). For new projects, consider [Log In with Telegram](https://core.telegram.org/bots/telegram-login) over OpenID Connect, available as the `telegram` shorthand of the [OpenID Connect provider](https://socialiteproviders.com/OpenIDConnect/#telegram).
 
 ## Installation & Basic Usage
 
