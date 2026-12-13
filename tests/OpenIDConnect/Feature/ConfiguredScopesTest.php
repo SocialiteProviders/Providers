@@ -24,6 +24,13 @@ class ConfiguredScopesTest extends TestCase
                 'redirect'      => 'https://app.test/list/callback',
                 'scopes'        => ['openid', 'profile', 'groups'],
             ],
+            'mixed' => [
+                'base_url'      => 'https://mixed.test',
+                'client_id'     => 'mixed-client',
+                'client_secret' => 'mixed-secret',
+                'redirect'      => 'https://app.test/mixed/callback',
+                'scopes'        => ['openid profile', 'profile groups'],
+            ],
         ]);
     }
 
@@ -36,6 +43,11 @@ class ConfiguredScopesTest extends TestCase
     public function test_scopes_configured_as_a_list_are_requested_once(): void
     {
         $this->assertSame(['openid', 'profile', 'groups'], Socialite::driver('oidc_list')->getScopes());
+    }
+
+    public function test_list_items_holding_several_scopes_are_requested_once(): void
+    {
+        $this->assertSame(['openid', 'profile', 'groups'], Socialite::driver('oidc_mixed')->getScopes());
     }
 
     public function test_fluent_scopes_still_extend_a_string_config(): void

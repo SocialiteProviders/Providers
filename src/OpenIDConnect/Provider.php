@@ -163,7 +163,8 @@ class Provider extends AbstractProvider
         // Without `openid` the OP returns no id_token at all.
         array_unshift($scopes, 'openid');
 
-        return array_values(array_unique($scopes));
+        // A list item may itself hold several scopes, so split before deduping.
+        return array_values(array_unique($this->parseList(implode(' ', $scopes))));
     }
 
     /**
