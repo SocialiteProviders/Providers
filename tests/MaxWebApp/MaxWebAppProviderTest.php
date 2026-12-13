@@ -111,6 +111,14 @@ class MaxWebAppProviderTest extends TestCase
         $this->makeProvider()->userFromInitData(static::encode($fields));
     }
 
+    public function test_an_upper_case_hash_is_accepted(): void
+    {
+        $fields = static::signedFields();
+        $fields['hash'] = strtoupper($fields['hash']);
+
+        $this->assertSame(100000001, $this->makeProvider()->userFromInitData(static::encode($fields))->getId());
+    }
+
     public function test_every_field_is_covered_by_the_hash(): void
     {
         $fields = static::signedFields();

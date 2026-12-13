@@ -154,7 +154,8 @@ class Provider extends AbstractProvider
 
         $secret = hash_hmac('sha256', $this->clientSecret, 'WebAppData', true);
 
-        return hash_equals(hash_hmac('sha256', $checkString, $secret), $hash);
+        // MAX only says the hash is hex; its own Java sample compares it ignoring case.
+        return hash_equals(hash_hmac('sha256', $checkString, $secret), strtolower($hash));
     }
 
     /**
