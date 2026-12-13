@@ -17,7 +17,7 @@ This provider logs in the user of a [MAX mini app](https://dev.max.ru/docs/webap
 
 ## Configuration
 
-Create a bot in MAX with @MasterBot and attach your mini app to it. The mini app page needs the [MAX Bridge script](https://dev.max.ru/docs/webapps/bridge) (`https://st.max.ru/js/max-web-app.js`).
+Bots and mini apps are created on the [MAX platform for partners](https://business.max.ru/self), which is open to Russian legal entities, sole proprietors and self-employed people: the profile is verified and the bot goes through moderation (see [connection](https://dev.max.ru/docs/maxbusiness/connection/) and [creating a bot](https://dev.max.ru/docs/chatbots/bots-create/create/)). The mini app page needs the [MAX Bridge script](https://dev.max.ru/docs/webapps/bridge) (`https://st.max.ru/js/max-web-app.js`).
 
 Then add the bot to `config/services.php`. `client_secret` is the bot's access token; there is no client id or redirect.
 
