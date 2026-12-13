@@ -12,6 +12,28 @@ use SocialiteProviders\Manager\OAuth2\User;
  */
 class MicrosoftUser extends User
 {
+    private string $graphUrl = 'https://graph.microsoft.com/v1.0/me';
+
+    /**
+     * @internal
+     */
+    public function setGraphUrl(string $graphUrl): static
+    {
+        $this->graphUrl = $graphUrl;
+
+        return $this;
+    }
+
+    public function getPrincipalName(): ?string
+    {
+        return $this->userPrincipalName;
+    }
+
+    public function getMail(): ?string
+    {
+        return $this->mail;
+    }
+
     /**
      * {@inheritdoc}
      *
@@ -24,7 +46,7 @@ class MicrosoftUser extends User
 
         try {
             $response = $client->get(
-                'https://graph.microsoft.com/v1.0/me/photo/$value',
+                $this->graphUrl.'/photo/$value',
                 [
                     RequestOptions::HEADERS => [
                         'Accept'        => 'image/*',

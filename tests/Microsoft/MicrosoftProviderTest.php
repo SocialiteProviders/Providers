@@ -531,4 +531,89 @@ class MicrosoftProviderTest extends TestCase
             (string) $this->history[1]['request']->getUri()
         );
     }
+
+    public function test_default_endpoints(): void
+    {
+        /** @var Provider $provider */
+        $provider = $this->makeProvider();
+        $provider->setConfig(new Config(static::CLIENT_ID, static::CLIENT_SECRET, static::REDIRECT_URI, ['base_url' => '', 'graph_url' => '']));
+
+        $this->assertStringStartsWith(
+            'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?',
+            $provider->stateless()->redirect()->getTargetUrl()
+        );
+        $this->assertSame('https://login.microsoftonline.com/common/oauth2/v2.0/logout', $provider->getLogoutUrl());
+    }
+
+    public function test_custom_endpoints_are_used_for_every_request(): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims([
+            'iss'   => 'https://login.example.test/tenant-123/v2.0',
+            'roles' => ['Admin'],
+        ]), 'kid-1');
+
+        $history = [];
+        $stack = HandlerStack::create(new MockHandler([
+            new Response(200, [], json_encode(['access_token' => 'access-token', 'id_token' => $idToken])),
+            new Response(200, [], $this->fixture('user.json')),
+            new Response(200, [], 'jpeg-bytes'),
+            new Response(200, [], json_encode([
+                'issuer'   => 'https://login.example.test/{tenantid}/v2.0',
+                'jwks_uri' => 'https://login.example.test/keys',
+            ])),
+            new Response(200, [], json_encode(['keys' => [$this->jwk('kid-1')]])),
+            new Response(200, [], json_encode(['value' => [['displayName' => 'Example']]])),
+            new Response(200, [], 'jpeg-bytes'),
+            new Response(200, [], 'jpeg-bytes'),
+        ]));
+        $stack->push(Middleware::history($history));
+
+        /** @var Provider $provider */
+        $provider = $this->makeProvider($this->makeRequest(['code' => 'auth-code']));
+        $provider->setConfig(new Config(static::CLIENT_ID, static::CLIENT_SECRET, static::REDIRECT_URI, [
+            'base_url'            => 'https://login.example.test/',
+            'graph_url'           => 'https://graph.example.test/v1.0/me',
+            'tenant'              => 'tenant-123',
+            'include_avatar'      => true,
+            'include_tenant_info' => true,
+        ]));
+        $provider->setHttpClient(new Client(['handler' => $stack]));
+
+        $user = $provider->stateless()->user();
+
+        $provider->getAvatarResponse();
+        $provider->getAvatarResponse(MicrosoftAvatarSize::Size96);
+
+        $this->assertSame(['Admin'], $user->roles);
+        $this->assertSame('Example', $user->tenant['displayName']);
+        $this->assertSame([
+            'https://login.example.test/tenant-123/oauth2/v2.0/token',
+            'https://graph.example.test/v1.0/me',
+            'https://graph.example.test/v1.0/me/photos/648x648/$value',
+            'https://login.example.test/tenant-123/v2.0/.well-known/openid-configuration',
+            'https://login.example.test/keys',
+            'https://graph.example.test/v1.0/organization',
+            'https://graph.example.test/v1.0/me/photo/$value',
+            'https://graph.example.test/v1.0/me/photos/96x96/$value',
+        ], array_map(
+            fn (array $entry) => (string) $entry['request']->getUri()->withQuery(''),
+            $history
+        ));
+    }
+
+    public function test_principal_name_and_mail_accessors(): void
+    {
+        $user = $this->makeProvider(null, [
+            new Response(200, [], json_encode([
+                'id'                => 'microsoft-user-id',
+                'displayName'       => 'Microsoft User',
+                'userPrincipalName' => 'upn@example.com',
+                'mail'              => null,
+            ])),
+        ])->userFromToken('access-token');
+
+        $this->assertSame('upn@example.com', $user->getPrincipalName());
+        $this->assertSame('upn@example.com', $user->principalName);
+        $this->assertNull($user->getMail());
+    }
 }
