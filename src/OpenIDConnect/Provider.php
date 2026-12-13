@@ -433,8 +433,6 @@ class Provider extends AbstractProvider
             throw new InvalidArgumentException('Callback: IdP returned error - '.$description, 401);
         }
 
-        // Socialite's own exception, so apps that already catch it for a stale or
-        // replayed callback handle this driver too; it extends InvalidArgumentException.
         if ($this->hasInvalidState()) {
             throw new InvalidStateException('Callback: invalid state.', 401);
         }

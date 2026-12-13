@@ -45,8 +45,6 @@ class CallbackGuardTest extends TestCase
 
     public function test_a_replayed_callback_is_rejected_as_invalid_state(): void
     {
-        // A second hit on the same callback URL (back button, reload) after the
-        // first one consumed the state from the session.
         $provider = $this->makeProvider([], [], $this->callbackRequest(
             ['code' => 'the-auth-code', 'state' => static::$opState],
             session: [],
