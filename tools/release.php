@@ -107,9 +107,22 @@ foreach ($changedPackages as $package) {
 
     echo sprintf("[release] %s (%s/%s)\n", $package, $org, $repo);
 
-    $latest = fetchLatestVersion($http, $org, $repo, $parser);
+    try {
+        $latest = fetchLatestVersion($http, $org, $repo, $parser);
+    } catch (\Throwable $e) {
+        // Unknown is not the same as unreleased, so never fall back to 1.0.0 here
+        echo sprintf("[error] Could not fetch versions for %s, skipping: %s\n\n", $repo, $e->getMessage());
 
-    if ($bump === 'new-provider' || ! $latest) {
+        continue;
+    }
+
+    if ($bump === 'new-provider' && $latest) {
+        echo sprintf("[release] %s already has version %s, skipping initial release. Use a release:* label instead\n\n", $repo, $latest);
+
+        continue;
+    }
+
+    if (! $latest) {
         $newVersion = '1.0.0';
         echo sprintf("[release] Initial release for %s at %s\n", $repo, $newVersion);
     } else {
@@ -163,15 +176,12 @@ function generateReleaseBody(string $newVersion, ?string $previousVersion, ?arra
 
 function fetchLatestVersion($http, string $org, string $repo, VersionParser $parser): ?string
 {
-    $response = $http->get(sprintf('/repos/%s/%s/releases', $org, $repo), ['per_page' => 100]);
-
-    if ($response->failed() || empty($response->json())) {
-        return null;
-    }
+    // Tags rather than releases, as older versions may only have been tagged
+    $response = $http->get(sprintf('/repos/%s/%s/tags', $org, $repo), ['per_page' => 100])->throw();
 
     $versions = [];
-    foreach ($response->json() as $release) {
-        $tag = $release['tag_name'] ?? null;
+    foreach ($response->json() as $item) {
+        $tag = $item['name'] ?? null;
         if (! $tag) {
             continue;
         }
