@@ -125,7 +125,7 @@ Both providers sign users in through the same Microsoft identity platform v2.0 e
 1. Replace the package:
 
     ```bash
-    composer require socialiteproviders/microsoft:^4.14.1
+    composer require socialiteproviders/microsoft:^5.0
     composer remove socialiteproviders/microsoft-azure
     ```
 
@@ -141,10 +141,10 @@ Both providers sign users in through the same Microsoft identity platform v2.0 e
 
     On Laravel 10 or below, put this in the `boot` method of your `EventServiceProvider` and remove `AzureExtendSocialite` from the `$listen` array. If you prefer the `microsoft` driver name, follow the [Microsoft provider's installation guide](https://github.com/SocialiteProviders/Microsoft) and rename the driver everywhere instead.
 
-3. Replace any references to `SocialiteProviders\Azure\User` and `SocialiteProviders\Azure\Provider` in your code. `getPrincipalName()`, `getMail()`, `$user->principalName` and `$user->mail` keep working. The public `getAccessToken($code)` method doesn't exist on the Microsoft provider, use `getAccessTokenResponse($code)` instead.
+3. Replace any references to `SocialiteProviders\Azure\User` and `SocialiteProviders\Azure\Provider` in your code. `$user->principalName` and `$user->mail` keep working. Replace `getPrincipalName()` and `getMail()` with these properties. The public `getAccessToken($code)` method doesn't exist on the Microsoft provider, use `getAccessTokenResponse($code)` instead.
 
 4. Check these differences:
     - The default scopes are `openid profile User.Read` instead of `User.Read`.
     - The ID token is validated, and an invalid one aborts the login with an `InvalidStateException`. If only its signing key is unknown, the login continues without roles and groups. See [ID token validation](https://github.com/SocialiteProviders/Microsoft#id-token-validation-and-key-rollover).
-    - `$user->getAvatar()` requests the photo from Microsoft Graph instead of always returning `null`. This request doesn't use the `proxy` option.
+    - `$user->getAvatar()` still returns `null` by default. Enable `include_avatar` to get the photo as a data URL, see [Avatar](https://github.com/SocialiteProviders/Microsoft#avatar).
     - `getLogoutUrl()` returns the v2.0 logout endpoint (`/oauth2/v2.0/logout`) instead of `/oauth2/logout`.
