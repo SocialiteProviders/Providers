@@ -141,14 +141,13 @@ class Provider extends AbstractProvider
     {
         $responseUser = $this->getHttpClient()->get(
             $this->getGraphUrl(),
-            [
+            $this->withProxy([
                 RequestOptions::HEADERS => [
                     'Accept'        => 'application/json',
                     'Authorization' => 'Bearer '.$token,
                 ],
                 RequestOptions::QUERY => $this->getUserQuery(),
-                RequestOptions::PROXY => $this->getConfig('proxy'),
-            ]
+            ])
         );
 
         $formattedResponse = json_decode((string) $responseUser->getBody(), true);
@@ -166,7 +165,7 @@ class Provider extends AbstractProvider
 
             $responseTenant = $this->getHttpClient()->get(
                 preg_replace('#/me$#', '', $this->getGraphUrl()).'/organization',
-                [
+                $this->withProxy([
                     RequestOptions::HEADERS => [
                         'Accept'        => 'application/json',
                         'Authorization' => 'Bearer '.$token,
@@ -174,8 +173,7 @@ class Provider extends AbstractProvider
                     RequestOptions::QUERY => [
                         '$select' => implode(',', array_merge(self::DEFAULT_FIELDS_TENANT, $this->getConfig('tenant_fields', []))),
                     ],
-                    RequestOptions::PROXY => $this->getConfig('proxy'),
-                ]
+                ])
             );
 
             $formattedResponse['tenant'] = json_decode((string) $responseTenant->getBody(), true)['value'][0] ?? null;
@@ -253,36 +251,43 @@ class Provider extends AbstractProvider
      */
     private function requestAvatar(?string $size, string $token): ResponseInterface
     {
-        $options = [
-            RequestOptions::HEADERS => [
-                'Accept'        => 'image/*',
-                'Authorization' => 'Bearer '.$token,
-            ],
-            RequestOptions::HTTP_ERRORS => true,
-        ];
-
-        // A null proxy would override a proxy set under the guzzle key or on a custom HTTP client.
-        if (($proxy = $this->getConfig('proxy')) !== null) {
-            $options[RequestOptions::PROXY] = $proxy;
-        }
-
         return $this->getHttpClient()->get(
             $size === null
                 ? $this->getGraphUrl().'/photo/$value'
                 : $this->getGraphUrl()."/photos/{$size}/\$value",
-            $options
+            $this->withProxy([
+                RequestOptions::HEADERS => [
+                    'Accept'        => 'image/*',
+                    'Authorization' => 'Bearer '.$token,
+                ],
+                RequestOptions::HTTP_ERRORS => true,
+            ])
         );
     }
 
     public function getAccessTokenResponse($code)
     {
-        $response = $this->getHttpClient()->post($this->getTokenUrl(), [
+        $response = $this->getHttpClient()->post($this->getTokenUrl(), $this->withProxy([
             RequestOptions::HEADERS     => ['Accept' => 'application/json'],
             RequestOptions::FORM_PARAMS => $this->getTokenFields($code),
-            RequestOptions::PROXY       => $this->getConfig('proxy'),
-        ]);
+        ]));
 
         return json_decode((string) $response->getBody(), true);
+    }
+
+    /**
+     * Add the configured proxy to the request options.
+     *
+     * The option is left out without a configured proxy, because a null proxy would
+     * override a proxy set under the guzzle key or on a custom HTTP client.
+     */
+    private function withProxy(array $options): array
+    {
+        if (($proxy = $this->getConfig('proxy')) !== null) {
+            $options[RequestOptions::PROXY] = $proxy;
+        }
+
+        return $options;
     }
 
     /**
@@ -440,9 +445,7 @@ class Provider extends AbstractProvider
         $cacheKey = 'socialite:microsoft:jwks-v2:'.sha1((string) $jwksUri);
 
         $fetch = function () use ($jwksUri, $forceRefresh) {
-            $options = [
-                RequestOptions::PROXY => $this->getConfig('proxy'),
-            ];
+            $options = [];
 
             if ($forceRefresh) {
                 $options[RequestOptions::HEADERS] = [
@@ -451,7 +454,7 @@ class Provider extends AbstractProvider
                 ];
             }
 
-            $response = $this->getHttpClient()->get($jwksUri, $options);
+            $response = $this->getHttpClient()->get($jwksUri, $this->withProxy($options));
 
             return json_decode((string) $response->getBody(), true);
         };
@@ -495,7 +498,7 @@ class Provider extends AbstractProvider
 
             if (class_exists(Cache::class)) {
                 $this->openIdConfiguration = Cache::remember($cacheKey, self::OPENID_CONFIGURATION_CACHE_TTL_SECONDS, function () use ($discovery) {
-                    $response = $this->getHttpClient()->get($discovery, [RequestOptions::PROXY => $this->getConfig('proxy')]);
+                    $response = $this->getHttpClient()->get($discovery, $this->withProxy([]));
 
                     return $this->decodeOpenIdConfiguration((string) $response->getBody());
                 });
@@ -503,7 +506,7 @@ class Provider extends AbstractProvider
                 return $this->openIdConfiguration;
             }
 
-            $response = $this->getHttpClient()->get($discovery, [RequestOptions::PROXY => $this->getConfig('proxy')]);
+            $response = $this->getHttpClient()->get($discovery, $this->withProxy([]));
         } catch (Exception $ex) {
             throw new InvalidStateException("Error on getting OpenID Configuration. {$ex}");
         }
