@@ -20,6 +20,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\RequestInterface;
 use SocialiteProviders\Manager\Config;
+use SocialiteProviders\Manager\OAuth2\User;
 use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
 use SocialiteProviders\Microsoft\Provider;
 use SocialiteProviders\Tests\TestCase;
@@ -341,7 +342,43 @@ class MicrosoftProviderTest extends TestCase
         $user = $this->providerWithAvatar($mock)->userFromToken('access-token');
 
         $this->assertSame('microsoft-user-id', $user->getId());
-        $this->assertSame(base64_encode('jpeg-bytes'), $user->user['avatar']);
+        $this->assertSame('data:image/jpeg;base64,'.base64_encode('jpeg-bytes'), $user->getAvatar());
+    }
+
+    public function test_avatar_is_not_fetched_by_default(): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+        ])->userFromToken('access-token');
+
+        $this->assertSame(User::class, $user::class);
+        $this->assertNull($user->getAvatar());
+        $this->assertCount(1, $this->history);
+    }
+
+    /**
+     * @return array<string, array{0: array<string, string>, 1: string}>
+     */
+    public static function avatarContentTypes(): array
+    {
+        return [
+            'missing header'         => [[], 'image/jpeg'],
+            'header with parameters' => [['Content-Type' => 'image/gif; charset=binary'], 'image/gif'],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     */
+    #[DataProvider('avatarContentTypes')]
+    public function test_avatar_data_url_takes_the_mime_type_from_the_response(array $headers, string $mimeType): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(200, $headers, 'bytes'),
+        ], ['include_avatar' => true])->userFromToken('access-token');
+
+        $this->assertSame('data:'.$mimeType.';base64,'.base64_encode('bytes'), $user->getAvatar());
     }
 
     /**
@@ -359,6 +396,9 @@ class MicrosoftProviderTest extends TestCase
             'network error' => [
                 new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL)),
             ],
+            'empty body' => [
+                new Response(200, ['Content-Type' => 'image/jpeg'], ''),
+            ],
         ];
     }
 
@@ -374,8 +414,18 @@ class MicrosoftProviderTest extends TestCase
 
         $this->assertSame('microsoft-user-id', $user->getId());
         $this->assertSame('microsoft.user@example.com', $user->getEmail());
-        $this->assertNull($user->user['avatar']);
+        $this->assertNull($user->getAvatar());
         $this->assertSame(0, $mock->count());
+    }
+
+    public function test_failed_avatar_request_is_ignored_when_http_errors_are_disabled(): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(404, ['Content-Type' => 'application/json'], '{"error":{}}'),
+        ], ['include_avatar' => true], ['http_errors' => false])->userFromToken('access-token');
+
+        $this->assertNull($user->getAvatar());
     }
 
     /**
@@ -475,6 +525,25 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame('http://proxy.example.com:8080', $this->history[0]['options']['proxy']);
     }
 
+    public function test_avatar_requests_keep_the_proxy_of_the_http_client(): void
+    {
+        $provider = $this->providerWith(
+            [
+                new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+                new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+                new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
+            ],
+            ['include_avatar' => true],
+            ['proxy' => 'http://client-proxy.example.com:8080']
+        );
+
+        $provider->userFromToken('access-token');
+        $provider->getAvatarResponse(null, 'access-token');
+
+        $this->assertSame('http://client-proxy.example.com:8080', $this->history[1]['options']['proxy']);
+        $this->assertSame('http://client-proxy.example.com:8080', $this->history[2]['options']['proxy']);
+    }
+
     public function test_get_avatar_response_reuses_the_token_of_the_loaded_user(): void
     {
         $provider = $this->providerWith(
@@ -511,23 +580,35 @@ class MicrosoftProviderTest extends TestCase
     public static function configuredAvatarSizes(): array
     {
         return [
-            'default' => [null, '648x648'],
-            'string'  => ['120x120', '120x120'],
-            'enum'    => [MicrosoftAvatarSize::Size240, '240x240'],
+            'default' => [null, self::AVATAR_URL],
+            'string'  => ['120x120', 'https://graph.microsoft.com/v1.0/me/photos/120x120/$value'],
+            'enum'    => [MicrosoftAvatarSize::Size240, 'https://graph.microsoft.com/v1.0/me/photos/240x240/$value'],
         ];
     }
 
     #[DataProvider('configuredAvatarSizes')]
-    public function test_include_avatar_uses_the_configured_size(MicrosoftAvatarSize|string|null $size, string $expected): void
+    public function test_include_avatar_uses_the_configured_size(MicrosoftAvatarSize|string|null $size, string $expectedUrl): void
     {
         $user = $this->providerWith([
             new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
             new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
         ], ['include_avatar' => true, 'include_avatar_size' => $size])->userFromToken('access-token');
 
-        $this->assertSame(base64_encode('jpeg-bytes'), $user->avatar);
+        $this->assertSame('data:image/jpeg;base64,'.base64_encode('jpeg-bytes'), $user->avatar);
+        $this->assertSame($expectedUrl, (string) $this->history[1]['request']->getUri());
+    }
+
+    public function test_unsupported_avatar_size_does_not_break_the_sign_in(): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(404),
+        ], ['include_avatar' => true, 'include_avatar_size' => '100x100'])->userFromToken('access-token');
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertNull($user->getAvatar());
         $this->assertSame(
-            "https://graph.microsoft.com/v1.0/me/photos/{$expected}/\$value",
+            'https://graph.microsoft.com/v1.0/me/photos/100x100/$value',
             (string) $this->history[1]['request']->getUri()
         );
     }
@@ -589,7 +670,7 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame([
             'https://login.example.test/tenant-123/oauth2/v2.0/token',
             'https://graph.example.test/v1.0/me',
-            'https://graph.example.test/v1.0/me/photos/648x648/$value',
+            'https://graph.example.test/v1.0/me/photo/$value',
             'https://login.example.test/tenant-123/v2.0/.well-known/openid-configuration',
             'https://login.example.test/keys',
             'https://graph.example.test/v1.0/organization',
@@ -622,7 +703,7 @@ class MicrosoftProviderTest extends TestCase
 
         $this->assertSame([
             'https://graph.example.test/v1.0/me',
-            'https://graph.example.test/v1.0/me/photos/648x648/$value',
+            'https://graph.example.test/v1.0/me/photo/$value',
             'https://graph.example.test/v1.0/organization',
             'https://graph.example.test/v1.0/me/photo/$value',
         ], array_map(fn ($uri) => (string) $uri->withQuery(''), $uris));
@@ -638,7 +719,7 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame('', $uris[1]->getQuery());
     }
 
-    public function test_principal_name_and_mail_accessors(): void
+    public function test_principal_name_and_mail_properties(): void
     {
         $user = $this->makeProvider(null, [
             new Response(200, [], json_encode([
@@ -649,8 +730,7 @@ class MicrosoftProviderTest extends TestCase
             ])),
         ])->userFromToken('access-token');
 
-        $this->assertSame('upn@example.com', $user->getPrincipalName());
         $this->assertSame('upn@example.com', $user->principalName);
-        $this->assertNull($user->getMail());
+        $this->assertNull($user->mail);
     }
 }

@@ -150,48 +150,68 @@ $companyName = $user->user['companyName'] ?? null;
 
 ### Avatar
 
-There are two ways to get the user's profile photo.
+Microsoft Graph has no public URL for a profile photo. The photo is only available from an endpoint that requires the access token of the user. By default the provider does not fetch it, and `$user->getAvatar()` returns `null`.
 
-**On demand:** `$user->getAvatar()` requests the photo from Microsoft Graph in the largest available size, every time it is called. It returns a `MicrosoftAvatar`, or `null` if the user has no photo:
+#### As a data URL
+
+Enable `include_avatar` to let the provider fetch the photo during the sign-in:
 
 ```php
-$avatar = $user->getAvatar();
-
-if ($avatar !== null) {
-    $dataUri = (string) $avatar; // "data:<content type>;base64,..."
-    $binary = $avatar->getContents();
-    $contentType = $avatar->getContentType();
-}
+'microsoft' => [
+    // ...
+    'include_avatar'      => true,
+    'include_avatar_size' => \SocialiteProviders\Microsoft\MicrosoftAvatarSize::Size240, // Optional
+],
 ```
 
-This is deprecated. Use `getAvatarResponse()` on the provider instead. It returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token, throws a Guzzle exception:
+`$user->getAvatar()` then returns the photo as a data URL (`data:image/jpeg;base64,...`), which can be used as the `src` of an `<img>` tag. It returns `null` if the user has no photo or the request failed, the sign-in goes on in both cases.
+
+- The data URL contains the whole image and does not fit into a `VARCHAR(255)` column. Use a text column, or save the photo to a file as shown below.
+- Without `include_avatar_size`, Graph returns the largest photo available. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, available as the cases of `MicrosoftAvatarSize`. The size can also be given as a string. If there is no photo in the requested size, the avatar is `null`.
+- The option adds one request to every sign-in.
+
+#### As a file
+
+`getAvatarResponse()` on the provider returns the PSR-7 response of Microsoft Graph, or `null` if the user has no photo in that size. Any other failure, such as an expired token, throws a Guzzle exception. The body of the response is the image as a stream, the `Content-Type` header holds its MIME type. The method does not depend on `include_avatar`.
 
 ```php
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use SocialiteProviders\Microsoft\MicrosoftAvatarSize;
+use Symfony\Component\Mime\MimeTypes;
 
 $provider = Socialite::driver('microsoft');
 $user = $provider->user();
 
 $response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240);
-$binary = $response?->getBody()->getContents();
-$contentType = $response?->getHeaderLine('Content-Type');
+
+if ($response !== null) {
+    $mimeType = trim(Str::before($response->getHeaderLine('Content-Type'), ';'));
+    $extension = MimeTypes::getDefault()->getExtensions($mimeType)[0] ?? 'jpg';
+
+    Storage::put("avatars/{$user->getId()}.{$extension}", $response->getBody());
+}
 ```
 
-Without a size, the largest available photo is returned. To use it without loading the user first, e.g. in a queued job, pass the access token as the second argument.
+Both arguments are optional. Without a size, Graph returns the largest photo available. The request uses the access token of the user loaded with `user()`. To fetch the photo without loading the user first, for example in a queued job, pass the access token as the second argument:
 
-**During sign-in:** with `include_avatar`, the photo is fetched together with the user data. `include_avatar_size` sets the size. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, which is the default:
+```php
+$response = Socialite::driver('microsoft')->getAvatarResponse(null, $token);
+```
+
+#### Proxy and timeouts
+
+The avatar requests are sent through the HTTP client of the provider, like all its other requests. The `proxy` option applies to them, and so do the options under the `guzzle` key. Guzzle waits indefinitely by default, so with `include_avatar` enabled a slow Microsoft Graph can stall the sign-in. Set a timeout to prevent that:
 
 ```php
 'microsoft' => [
     // ...
-    'include_avatar' => true,
-    'include_avatar_size' => '120x120',
+    'guzzle' => [
+        'connect_timeout' => 5,
+        'timeout'         => 10,
+    ],
 ],
 ```
-
-The photo is then available in `$user->avatar` as a base64 encoded string, without a `data:` prefix and without its content type, or `null` if the user has no photo.
-
-**Note:** `getAvatar()` doesn't use the photo fetched by `include_avatar`. It always sends its own request, so read `$user->avatar` when `include_avatar` is enabled.
 
 - ref. [Get profilePhoto](https://learn.microsoft.com/en-us/graph/api/profilephoto-get?view=graph-rest-1.0)
 
@@ -274,3 +294,10 @@ e.g. `'tenantType', 'technicalNotificationMails'` can be requested as such
 ### Refresh token
 By default Microsoft doesn't return a refresh token. But if you do need a refresh token you need to add the `offline_access` scope. 
 Adding the scope is done on the `redirect` method as is described in the Laravel [docs](https://laravel.com/docs/master/socialite#access-scopes).
+
+## Upgrading from 4.x
+
+- `$user->getAvatar()` no longer sends a request and no longer returns a `MicrosoftAvatar` object. It returns a data URL if `include_avatar` is enabled, and `null` otherwise. Enable `include_avatar` if you use `getAvatar()`. If you used `getContents()` or `getContentType()` of the `MicrosoftAvatar` object, use `getAvatarResponse()` instead.
+- `MicrosoftUser` and `MicrosoftAvatar` are removed. The provider returns `SocialiteProviders\Manager\OAuth2\User`, so update type hints that refer to `MicrosoftUser`. Replace `getPrincipalName()` with `$user->principalName` and `getMail()` with `$user->mail`.
+- With `include_avatar` enabled, `$user->avatar` used to be the bare base64 string of the photo. It is a complete data URL now. If you prepended `data:image/jpeg;base64,` yourself, use the value as it is.
+- `include_avatar_size` used to default to `648x648`. It now defaults to the largest photo available. Set it to `MicrosoftAvatarSize::Size648` to keep the previous size.
