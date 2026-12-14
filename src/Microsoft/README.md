@@ -167,7 +167,7 @@ Enable `include_avatar` to let the provider fetch the photo during the sign-in:
 `$user->getAvatar()` then returns the photo as a data URL (`data:image/jpeg;base64,...`), which can be used as the `src` of an `<img>` tag. It returns `null` if the user has no photo or the request failed, the sign-in goes on in both cases.
 
 - The data URL contains the whole image and does not fit into a `VARCHAR(255)` column. Use a text column, or save the photo to a file as shown below.
-- Without `include_avatar_size`, Graph returns the largest photo available. Microsoft Graph supports `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, available as the cases of `MicrosoftAvatarSize`. The size can also be given as a string. If there is no photo in the requested size, the avatar is `null`.
+- Without `include_avatar_size`, Graph returns the largest photo available. With a size, the avatar is `null` if the photo isn't available in that size, see [Photo sizes](#photo-sizes).
 - The option adds one request to every sign-in.
 
 #### As a file
@@ -198,6 +198,21 @@ Both arguments are optional. Without a size, Graph returns the largest photo ava
 ```php
 $response = Socialite::driver('microsoft')->getAvatarResponse(null, $token);
 ```
+
+#### Photo sizes
+
+Microsoft Graph serves the photo in the fixed sizes `48x48`, `64x64`, `96x96`, `120x120`, `240x240`, `360x360`, `432x432`, `504x504` and `648x648`, available as the cases of `MicrosoftAvatarSize`. A size can also be given as a string.
+
+Graph doesn't scale a photo up. Only the sizes up to the uploaded photo are available: a photo uploaded in 504x504 is available in every size except 648x648. A request for a size that isn't available fails as if the user had no photo, so the avatar is `null`. Photos stored in Microsoft Entra ID instead of Exchange Online can have any dimension. See [Get profilePhoto](https://learn.microsoft.com/en-us/graph/api/profilephoto-get?view=graph-rest-1.0) for details.
+
+To be sure to get a photo, leave out the size and scale the largest photo yourself. To prefer a size, fall back to the largest photo:
+
+```php
+$response = $provider->getAvatarResponse(MicrosoftAvatarSize::Size240)
+    ?? $provider->getAvatarResponse();
+```
+
+The fallback costs a second request if the user has no photo at all.
 
 #### Proxy and timeouts
 
@@ -300,4 +315,4 @@ Adding the scope is done on the `redirect` method as is described in the Laravel
 - `$user->getAvatar()` no longer sends a request and no longer returns a `MicrosoftAvatar` object. It returns a data URL if `include_avatar` is enabled, and `null` otherwise. Enable `include_avatar` if you use `getAvatar()`. If you used `getContents()` or `getContentType()` of the `MicrosoftAvatar` object, use `getAvatarResponse()` instead.
 - `MicrosoftUser` and `MicrosoftAvatar` are removed. The provider returns `SocialiteProviders\Manager\OAuth2\User`, so update type hints that refer to `MicrosoftUser`. Replace `getPrincipalName()` with `$user->principalName` and `getMail()` with `$user->mail`.
 - With `include_avatar` enabled, `$user->avatar` used to be the bare base64 string of the photo. It is a complete data URL now. If you prepended `data:image/jpeg;base64,` yourself, use the value as it is.
-- `include_avatar_size` used to default to `648x648`. It now defaults to the largest photo available. Set it to `MicrosoftAvatarSize::Size648` to keep the previous size.
+- `include_avatar_size` used to default to `648x648`. It now defaults to the largest photo available, so users whose photo is smaller than 648x648 get an avatar now. Set it to `MicrosoftAvatarSize::Size648` to keep the previous size.
