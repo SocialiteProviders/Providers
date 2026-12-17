@@ -223,6 +223,8 @@ class Provider extends AbstractProvider
     /**
      * Fetch the profile photo in the configured size and encode it as a data URL.
      *
+     * Without a configured size, the photo is requested in 648x648, then in the largest size if that one doesn't exist.
+     *
      * Returns null if there is no photo in that size or the request failed, so the sign-in goes on without it.
      */
     private function getAvatarDataUrl(string $token): ?string
@@ -230,7 +232,9 @@ class Provider extends AbstractProvider
         $size = $this->getConfig('include_avatar_size');
 
         try {
-            $response = $this->requestAvatar($size instanceof MicrosoftAvatarSize ? $size->value : $size, $token);
+            $response = $size === null
+                ? $this->getAvatarResponse(MicrosoftAvatarSize::Size648, $token) ?? $this->requestAvatar(null, $token)
+                : $this->requestAvatar($size instanceof MicrosoftAvatarSize ? $size->value : $size, $token);
         } catch (TransferException) {
             return null;
         }
