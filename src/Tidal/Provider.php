@@ -44,6 +44,14 @@ class Provider extends AbstractProvider
     }
 
     /**
+     * TIDAL doesn't return a new refresh token on refresh, so keep the existing one.
+     */
+    protected function getRefreshTokenResponse($refreshToken): array
+    {
+        return array_merge(['refresh_token' => $refreshToken], parent::getRefreshTokenResponse($refreshToken));
+    }
+
+    /**
      * @throws RuntimeException
      */
     protected function getUserByToken($token)
