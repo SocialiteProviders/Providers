@@ -17,7 +17,7 @@ use Laravel\Socialite\Two\InvalidStateException;
 use LogicException;
 use Psr\Http\Message\ResponseInterface;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
-use SocialiteProviders\Microsoft\MicrosoftUser as User;
+use SocialiteProviders\Manager\OAuth2\User;
 
 class Provider extends AbstractProvider
 {
@@ -154,24 +154,7 @@ class Provider extends AbstractProvider
         $formattedResponse = json_decode((string) $responseUser->getBody(), true);
 
         if ($this->getConfig('include_avatar', false)) {
-            try {
-                $imageSize = $this->getConfig('include_avatar_size', MicrosoftAvatarSize::Size648);
-                $imageSize = $imageSize instanceof MicrosoftAvatarSize ? $imageSize->value : $imageSize;
-                $responseAvatar = $this->getHttpClient()->get(
-                    $this->getGraphUrl()."/photos/{$imageSize}/\$value",
-                    [
-                        RequestOptions::HEADERS => [
-                            'Accept'        => 'image/jpg',
-                            'Authorization' => 'Bearer '.$token,
-                        ],
-                        RequestOptions::PROXY => $this->getConfig('proxy'),
-                    ]
-                );
-
-                $formattedResponse['avatar'] = base64_encode($responseAvatar->getBody()->getContents()) ?? null;
-            } catch (TransferException) {
-                $formattedResponse['avatar'] = null;
-            }
+            $formattedResponse['avatar'] = $this->getAvatarDataUrl($token);
         }
 
         $formattedResponse['tenant'] = null;
@@ -227,19 +210,7 @@ class Provider extends AbstractProvider
         }
 
         try {
-            return $this->getHttpClient()->get(
-                $size === null
-                    ? $this->getGraphUrl().'/photo/$value'
-                    : $this->getGraphUrl()."/photos/{$size->value}/\$value",
-                [
-                    RequestOptions::HEADERS => [
-                        'Accept'        => 'image/*',
-                        'Authorization' => 'Bearer ' . $token,
-                    ],
-                    RequestOptions::PROXY       => $this->getConfig('proxy'),
-                    RequestOptions::HTTP_ERRORS => true,
-                ]
-            );
+            return $this->requestAvatar($size?->value, $token);
         } catch (ClientException $e) {
             if ($e->getResponse()->getStatusCode() === 404) {
                 return null;
@@ -247,6 +218,60 @@ class Provider extends AbstractProvider
 
             throw $e;
         }
+    }
+
+    /**
+     * Fetch the profile photo in the configured size and encode it as a data URL.
+     *
+     * Returns null if there is no photo in that size or the request failed, so the sign-in goes on without it.
+     */
+    private function getAvatarDataUrl(string $token): ?string
+    {
+        $size = $this->getConfig('include_avatar_size');
+
+        try {
+            $response = $this->requestAvatar($size instanceof MicrosoftAvatarSize ? $size->value : $size, $token);
+        } catch (TransferException) {
+            return null;
+        }
+
+        $contents = (string) $response->getBody();
+
+        if ($contents === '') {
+            return null;
+        }
+
+        $contentType = trim(explode(';', $response->getHeaderLine('Content-Type'))[0]) ?: 'image/jpeg';
+
+        return 'data:'.$contentType.';base64,'.base64_encode($contents);
+    }
+
+    /**
+     * Request the profile photo in the given size, or the largest one without a size.
+     *
+     * @throws GuzzleException If the request failed, including a 4xx or 5xx response.
+     */
+    private function requestAvatar(?string $size, string $token): ResponseInterface
+    {
+        $options = [
+            RequestOptions::HEADERS => [
+                'Accept'        => 'image/*',
+                'Authorization' => 'Bearer '.$token,
+            ],
+            RequestOptions::HTTP_ERRORS => true,
+        ];
+
+        // A null proxy would override a proxy set under the guzzle key or on a custom HTTP client.
+        if (($proxy = $this->getConfig('proxy')) !== null) {
+            $options[RequestOptions::PROXY] = $proxy;
+        }
+
+        return $this->getHttpClient()->get(
+            $size === null
+                ? $this->getGraphUrl().'/photo/$value'
+                : $this->getGraphUrl()."/photos/{$size}/\$value",
+            $options
+        );
     }
 
     public function getAccessTokenResponse($code)
@@ -265,7 +290,7 @@ class Provider extends AbstractProvider
      */
     protected function mapUserToObject(array $user)
     {
-        return (new User)->setGraphUrl($this->getGraphUrl())->setRaw($user)->map([
+        return (new User)->setRaw($user)->map([
             'id'       => $user['id'],
             'nickname' => null,
             'name'     => $user['displayName'],
