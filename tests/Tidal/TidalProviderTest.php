@@ -83,6 +83,40 @@ class TidalProviderTest extends TestCase
         $this->assertSame('user.read playlists.read', $this->queryParams($url)['scope']);
     }
 
+    public function test_refresh_keeps_the_existing_refresh_token_when_none_is_returned(): void
+    {
+        $responses = [
+            new Response(200, [], (string) json_encode([
+                'access_token' => 'new-access-token',
+                'token_type'   => 'Bearer',
+                'expires_in'   => 86400,
+                'scope'        => 'user.read',
+            ])),
+        ];
+
+        $token = $this->makeProvider($this->makeRequestWithSession(), $responses)->refreshToken('refresh-token');
+
+        $this->assertSame('new-access-token', $token->token);
+        $this->assertSame('refresh-token', $token->refreshToken);
+        $this->assertSame(86400, $token->expiresIn);
+        $this->assertSame(['user.read'], $token->approvedScopes);
+    }
+
+    public function test_refresh_uses_a_new_refresh_token_when_one_is_returned(): void
+    {
+        $responses = [
+            new Response(200, [], (string) json_encode([
+                'access_token'  => 'new-access-token',
+                'refresh_token' => 'new-refresh-token',
+                'expires_in'    => 86400,
+            ])),
+        ];
+
+        $token = $this->makeProvider($this->makeRequestWithSession(), $responses)->refreshToken('refresh-token');
+
+        $this->assertSame('new-refresh-token', $token->refreshToken);
+    }
+
     public function test_missing_user_data_throws(): void
     {
         $responses = [
