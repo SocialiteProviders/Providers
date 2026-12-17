@@ -167,8 +167,9 @@ Enable `include_avatar` to let the provider fetch the photo during the sign-in:
 `$user->getAvatar()` then returns the photo as a data URL (`data:image/jpeg;base64,...`), which can be used as the `src` of an `<img>` tag. It returns `null` if the user has no photo or the request failed, the sign-in goes on in both cases.
 
 - The data URL contains the whole image and does not fit into a `VARCHAR(255)` column. Use a text column, or save the photo to a file as shown below.
-- Without `include_avatar_size`, Graph returns the largest photo available. With a size, the avatar is `null` if the photo isn't available in that size, see [Photo sizes](#photo-sizes).
-- The option adds one request to every sign-in.
+- Without `include_avatar_size`, the provider requests the photo in 648x648 and falls back to the largest photo available. With a size, the avatar is `null` if the photo isn't available in that size, see [Photo sizes](#photo-sizes).
+- The option adds one request to every sign-in, or two without `include_avatar_size` if the user has no 648x648 photo.
+- The fallback photo can be larger than 648x648 if it is stored in Microsoft Entra ID. Set `include_avatar_size` if you need a fixed limit, for example because you keep the user in the session.
 
 #### As a file
 
@@ -315,4 +316,4 @@ Adding the scope is done on the `redirect` method as is described in the Laravel
 - `$user->getAvatar()` no longer sends a request and no longer returns a `MicrosoftAvatar` object. It returns a data URL if `include_avatar` is enabled, and `null` otherwise. Enable `include_avatar` if you use `getAvatar()`. If you used `getContents()` or `getContentType()` of the `MicrosoftAvatar` object, use `getAvatarResponse()` instead.
 - `MicrosoftUser` and `MicrosoftAvatar` are removed. The provider returns `SocialiteProviders\Manager\OAuth2\User`, so update type hints that refer to `MicrosoftUser`. Replace `getPrincipalName()` with `$user->principalName` and `getMail()` with `$user->mail`.
 - With `include_avatar` enabled, `$user->avatar` used to be the bare base64 string of the photo. It is a complete data URL now. If you prepended `data:image/jpeg;base64,` yourself, use the value as it is.
-- `include_avatar_size` used to default to `648x648`. It now defaults to the largest photo available, so users whose photo is smaller than 648x648 get an avatar now. Set it to `MicrosoftAvatarSize::Size648` to keep the previous size.
+- `include_avatar_size` used to default to `648x648`. Without it, the provider now falls back to the largest photo available, so users whose photo is smaller than 648x648 get an avatar now. Set it to `MicrosoftAvatarSize::Size648` to disable the fallback.

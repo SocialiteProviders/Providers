@@ -29,6 +29,8 @@ class MicrosoftProviderTest extends TestCase
 {
     private const AVATAR_URL = 'https://graph.microsoft.com/v1.0/me/photo/$value';
 
+    private const DEFAULT_AVATAR_URL = 'https://graph.microsoft.com/v1.0/me/photos/648x648/$value';
+
     private static array $rsaKeys = [];
 
     /**
@@ -387,9 +389,6 @@ class MicrosoftProviderTest extends TestCase
     public static function failedAvatarResponses(): array
     {
         return [
-            'no photo (404)' => [
-                new Response(404),
-            ],
             'graph outage (502)' => [
                 new Response(502),
             ],
@@ -423,9 +422,42 @@ class MicrosoftProviderTest extends TestCase
         $user = $this->providerWith([
             new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
             new Response(404, ['Content-Type' => 'application/json'], '{"error":{}}'),
+            new Response(404, ['Content-Type' => 'application/json'], '{"error":{}}'),
         ], ['include_avatar' => true], ['http_errors' => false])->userFromToken('access-token');
 
         $this->assertNull($user->getAvatar());
+    }
+
+    /**
+     * @return array<string, array{0: Response|ConnectException, 1: string|null}>
+     */
+    public static function fallbackAvatarResponses(): array
+    {
+        return [
+            'smaller photo' => [
+                new Response(200, ['Content-Type' => 'image/png'], 'png-bytes'),
+                'data:image/png;base64,'.base64_encode('png-bytes'),
+            ],
+            'no photo (404)'     => [new Response(404), null],
+            'graph outage (502)' => [new Response(502), null],
+            'network error'      => [new ConnectException('Connection timed out', new Request('GET', self::AVATAR_URL)), null],
+        ];
+    }
+
+    #[DataProvider('fallbackAvatarResponses')]
+    public function test_avatar_falls_back_to_the_largest_photo_without_a_configured_size(Response|ConnectException $fallback, ?string $expected): void
+    {
+        $user = $this->providerWith([
+            new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
+            new Response(404),
+            $fallback,
+        ], ['include_avatar' => true])->userFromToken('access-token');
+
+        $this->assertSame('microsoft-user-id', $user->getId());
+        $this->assertSame($expected, $user->getAvatar());
+        $this->assertCount(3, $this->history);
+        $this->assertSame(self::DEFAULT_AVATAR_URL, (string) $this->history[1]['request']->getUri());
+        $this->assertSame(self::AVATAR_URL, (string) $this->history[2]['request']->getUri());
     }
 
     /**
@@ -580,7 +612,7 @@ class MicrosoftProviderTest extends TestCase
     public static function configuredAvatarSizes(): array
     {
         return [
-            'default' => [null, self::AVATAR_URL],
+            'default' => [null, self::DEFAULT_AVATAR_URL],
             'string'  => ['120x120', 'https://graph.microsoft.com/v1.0/me/photos/120x120/$value'],
             'enum'    => [MicrosoftAvatarSize::Size240, 'https://graph.microsoft.com/v1.0/me/photos/240x240/$value'],
         ];
@@ -611,6 +643,7 @@ class MicrosoftProviderTest extends TestCase
             'https://graph.microsoft.com/v1.0/me/photos/100x100/$value',
             (string) $this->history[1]['request']->getUri()
         );
+        $this->assertCount(2, $this->history);
     }
 
     public function test_default_endpoints(): void
@@ -670,7 +703,7 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame([
             'https://login.example.test/tenant-123/oauth2/v2.0/token',
             'https://graph.example.test/v1.0/me',
-            'https://graph.example.test/v1.0/me/photo/$value',
+            'https://graph.example.test/v1.0/me/photos/648x648/$value',
             'https://login.example.test/tenant-123/v2.0/.well-known/openid-configuration',
             'https://login.example.test/keys',
             'https://graph.example.test/v1.0/organization',
@@ -703,7 +736,7 @@ class MicrosoftProviderTest extends TestCase
 
         $this->assertSame([
             'https://graph.example.test/v1.0/me',
-            'https://graph.example.test/v1.0/me/photo/$value',
+            'https://graph.example.test/v1.0/me/photos/648x648/$value',
             'https://graph.example.test/v1.0/organization',
             'https://graph.example.test/v1.0/me/photo/$value',
         ], array_map(fn ($uri) => (string) $uri->withQuery(''), $uris));
