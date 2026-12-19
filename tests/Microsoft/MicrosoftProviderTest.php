@@ -557,23 +557,43 @@ class MicrosoftProviderTest extends TestCase
         $this->assertSame('http://proxy.example.com:8080', $this->history[0]['options']['proxy']);
     }
 
-    public function test_avatar_requests_keep_the_proxy_of_the_http_client(): void
+    public static function proxySettings(): array
     {
-        $provider = $this->providerWith(
-            [
-                new Response(200, ['Content-Type' => 'application/json'], $this->fixture('user.json')),
-                new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
-                new Response(200, ['Content-Type' => 'image/jpeg'], 'jpeg-bytes'),
-            ],
-            ['include_avatar' => true],
-            ['proxy' => 'http://client-proxy.example.com:8080']
-        );
+        return [
+            'proxy of the client'      => [[], 'http://client-proxy.example.com:8080'],
+            'proxy of the config wins' => [['proxy' => 'http://proxy.example.com:8080'], 'http://proxy.example.com:8080'],
+        ];
+    }
 
-        $provider->userFromToken('access-token');
-        $provider->getAvatarResponse(null, 'access-token');
+    /**
+     * @param  array<string, mixed>  $config
+     */
+    #[DataProvider('proxySettings')]
+    public function test_every_request_uses_the_expected_proxy(array $config, string $expected): void
+    {
+        $idToken = $this->encodeToken($this->idTokenClaims(), 'kid-1');
 
-        $this->assertSame('http://client-proxy.example.com:8080', $this->history[1]['options']['proxy']);
-        $this->assertSame('http://client-proxy.example.com:8080', $this->history[2]['options']['proxy']);
+        $provider = $this->providerWith([
+            new Response(200, [], json_encode(['access_token' => 'access-token', 'id_token' => $idToken])),
+            new Response(200, [], $this->fixture('user.json')),
+            new Response(200, [], 'jpeg-bytes'),
+            new Response(200, [], json_encode($this->discoveryDocument())),
+            new Response(200, [], json_encode(['keys' => [$this->jwk('kid-1')]])),
+            new Response(200, [], json_encode(['value' => [['displayName' => 'Example']]])),
+            new Response(200, [], 'jpeg-bytes'),
+        ], $config + [
+            'include_avatar'      => true,
+            'include_tenant_info' => true,
+        ], ['proxy' => 'http://client-proxy.example.com:8080'], $this->makeRequest(['code' => 'auth-code']));
+
+        $provider->stateless()->user();
+        $provider->getAvatarResponse();
+
+        $this->assertCount(7, $this->history);
+
+        foreach ($this->history as $entry) {
+            $this->assertSame($expected, $entry['options']['proxy'], (string) $entry['request']->getUri());
+        }
     }
 
     public function test_get_avatar_response_reuses_the_token_of_the_loaded_user(): void
