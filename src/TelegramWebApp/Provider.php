@@ -7,6 +7,12 @@ use LogicException;
 use SocialiteProviders\Manager\OAuth2\AbstractProvider;
 use SocialiteProviders\Manager\OAuth2\User;
 
+/**
+ * Logs in the user of a Telegram Mini App from the signed Telegram.WebApp.initData
+ * the Mini App sends to its backend. There is no OAuth redirect or token.
+ *
+ * @see https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+ */
 class Provider extends AbstractProvider
 {
     /**
@@ -27,14 +33,22 @@ class Provider extends AbstractProvider
         return ['max_age'];
     }
 
+    /**
+     * Telegram hands initData straight to the Mini App: there is nothing to redirect to.
+     */
+    public function redirect()
+    {
+        throw $this->noOAuthFlow();
+    }
+
     protected function getAuthUrl($state): string
     {
-        return null;
+        throw $this->noOAuthFlow();
     }
 
     protected function getTokenUrl(): string
     {
-        return null;
+        throw $this->noOAuthFlow();
     }
 
     /**
@@ -42,7 +56,7 @@ class Provider extends AbstractProvider
      */
     protected function getUserByToken($token)
     {
-        return null;
+        throw $this->noOAuthFlow();
     }
 
     /**
@@ -53,24 +67,42 @@ class Provider extends AbstractProvider
         $name = trim(sprintf('%s %s', $user['first_name'] ?? '', $user['last_name'] ?? ''));
 
         return (new User)->setRaw($user)->map([
-            'id'        => $user['id'],
-            'nickname'  => $user['username'] ?? $user['first_name'],
-            'name'      => ! empty($name) ? $name : null,
-            'avatar'    => $user['photo_url'] ?? null,
+            'id'       => $user['id'],
+            'nickname' => $user['username'] ?? $user['first_name'] ?? null,
+            'name'     => ! empty($name) ? $name : null,
+            'avatar'   => $user['photo_url'] ?? null,
         ]);
     }
 
     /**
-     * {@inheritdoc}
+     * Validates initData spread over the query string, e.g. a request to
+     * "/auth/telegram?" + Telegram.WebApp.initData. The query string must carry
+     * nothing else, and it ends up in access logs: prefer userFromInitData().
      */
     public function user()
+    {
+        return $this->userFromData($this->request->query());
+    }
+
+    /**
+     * Validates the raw Telegram.WebApp.initData string, e.g. sent in a request header.
+     */
+    public function userFromInitData(string $initData): User
+    {
+        parse_str($initData, $data);
+
+        return $this->userFromData($data);
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
+    protected function userFromData(array $data): User
     {
         // Anyone can sign initData with an empty token, so a missing one must not validate.
         if (! is_string($this->clientSecret) || $this->clientSecret === '') {
             throw new LogicException('Telegram WebApp: the bot token (client_secret) is not configured.');
         }
-
-        $data = $this->request->query();
 
         if (! $this->validateTelegramHash($data)) {
             throw new InvalidArgumentException('Invalid Telegram WebApp data');
@@ -80,33 +112,46 @@ class Provider extends AbstractProvider
             throw new InvalidArgumentException('Telegram WebApp data is outdated');
         }
 
-        $userString = $data['user'] ?? null;
-        if (! $userString) {
-            throw new InvalidArgumentException('User data not found in Telegram WebApp response');
-        }
+        $telegramUser = json_decode((string) ($data['user'] ?? ''), true);
 
-        $telegramUser = json_decode($userString, true);
-        if (! $telegramUser) {
-            throw new InvalidArgumentException('Invalid user data format');
+        if (! is_array($telegramUser) || ! isset($telegramUser['id'])) {
+            throw new InvalidArgumentException('User data not found in Telegram WebApp response');
         }
 
         return $this->mapUserToObject($telegramUser);
     }
 
+    /**
+     * @param  array<array-key, mixed>  $data
+     */
     private function validateTelegramHash(array $data): bool
     {
-        $sign = $data['hash'];
+        $hash = $data['hash'] ?? null;
+        unset($data['hash']);
 
-        $checkString = collect($data)
-            ->except('hash')
-            ->sortKeys()
-            ->transform(fn ($v, $k) => "$k=$v")
-            ->join("\n");
+        if (! is_string($hash)) {
+            return false;
+        }
+
+        // initData is flat: every field is a string (null once Laravel's
+        // ConvertEmptyStringsToNull has seen an empty query value).
+        foreach ($data as $value) {
+            if (! is_string($value) && $value !== null) {
+                return false;
+            }
+        }
+
+        ksort($data);
+
+        $checkString = implode("\n", array_map(
+            fn ($key, $value) => $key.'='.$value,
+            array_keys($data),
+            $data,
+        ));
 
         $secret = hash_hmac('sha256', $this->clientSecret, 'WebAppData', true);
-        $calculatedHash = bin2hex(hash_hmac('sha256', $checkString, $secret, true));
 
-        return hash_equals($sign, $calculatedHash);
+        return hash_equals(hash_hmac('sha256', $checkString, $secret), $hash);
     }
 
     /**
@@ -122,5 +167,12 @@ class Provider extends AbstractProvider
         $maxAge = is_numeric($configured) ? (int) $configured : static::DEFAULT_MAX_AGE;
 
         return $maxAge >= time() - (int) $authDate;
+    }
+
+    private function noOAuthFlow(): LogicException
+    {
+        return new LogicException(
+            'Telegram Mini Apps have no OAuth redirect or token: validate Telegram.WebApp.initData with userFromInitData() or user().'
+        );
     }
 }
