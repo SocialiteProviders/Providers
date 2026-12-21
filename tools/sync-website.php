@@ -5,7 +5,8 @@
  *
  * Detects new src/* directories added in the commit, reads the `category` and
  * optional `name` keys from each provider's README frontmatter, and opens a PR
- * against SocialiteProviders/website adding them to providers.js.
+ * against SocialiteProviders/website adding them to providers.js. The author of
+ * the merged PR is listed as the provider's maintainer.
  *
  * Usage: GITHUB_TOKEN=xxx php tools/sync-website.php <commit_sha> <repository>
  *
@@ -46,6 +47,7 @@ if ($repoMap = getenv('SYNC_REPO_MAP')) {
 
 // Determine which packages to sync
 $syncPackages = getenv('SYNC_PACKAGES') ?: null;
+$maintainers = [];
 
 if ($syncPackages) {
     $packages = array_map('trim', explode(',', $syncPackages));
@@ -65,6 +67,15 @@ if ($syncPackages) {
     if (! $hasLabel) {
         echo "No new-provider label found on PR, skipping\n";
         exit(0);
+    }
+
+    // The website shows the maintainers on the provider's page, and falls back
+    // to the organisation's maintainer when there are none. The login is
+    // written into a JS string literal, so keep it to GitHub's login shape.
+    $author = $pr['user'] ?? [];
+
+    if (($author['type'] ?? null) === 'User' && preg_match('/\A[A-Za-z0-9-]+\z/', $author['login'] ?? '')) {
+        $maintainers[] = $author['login'];
     }
 
     $output = shell_exec(sprintf('git diff-tree --no-commit-id --name-only --diff-filter=A -r %s', escapeshellarg($commitSha)));
@@ -131,9 +142,10 @@ foreach ($packages as $package) {
     }
 
     $entries[] = [
-        'slug'     => $overrides[$package] ?? $package,
-        'name'     => $name,
-        'category' => $category,
+        'slug'        => $overrides[$package] ?? $package,
+        'name'        => $name,
+        'category'    => $category,
+        'maintainers' => $maintainers,
     ];
 }
 
@@ -317,9 +329,10 @@ function insertProvider(string $providersJs, array $entry): ?string
     );
 
     $entryJs = sprintf(
-        "      {\n        slug: '%s', name: '%s',\n        maintainers: [],\n      },\n",
+        "      {\n        slug: '%s', name: '%s',\n        maintainers: [%s],\n      },\n",
         $entry['slug'],
-        $entry['name']
+        $entry['name'],
+        implode(', ', array_map(fn (string $login) => "'$login'", $entry['maintainers']))
     );
 
     $result = preg_replace_callback($pattern, function (array $m) use ($entryJs) {
