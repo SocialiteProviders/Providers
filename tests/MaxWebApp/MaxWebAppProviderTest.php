@@ -154,13 +154,23 @@ class MaxWebAppProviderTest extends TestCase
         $this->assertInstanceOf(InvalidArgumentException::class, new OutdatedInitDataException);
     }
 
-    public function test_data_without_auth_date_is_invalid_rather_than_outdated(): void
+    public static function unusableAuthDates(): array
     {
-        $fields = static::signedFields(['auth_date' => null]);
+        return [
+            'missing'      => [null],
+            'empty'        => [''],
+            'not a number' => ['yesterday'],
+        ];
+    }
+
+    #[DataProvider('unusableAuthDates')]
+    public function test_data_without_a_usable_auth_date_is_invalid_rather_than_outdated(?string $authDate): void
+    {
+        $fields = static::signedFields(['auth_date' => $authDate]);
 
         try {
             $this->makeProvider()->userFromInitData(static::encode($fields));
-            $this->fail('initData without auth_date was accepted.');
+            $this->fail('initData without a usable auth_date was accepted.');
         } catch (InvalidArgumentException $e) {
             $this->assertNotInstanceOf(OutdatedInitDataException::class, $e);
             $this->assertSame('Invalid MAX WebApp data', $e->getMessage());

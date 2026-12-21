@@ -169,7 +169,7 @@ class Provider extends AbstractProvider
         $configured = $this->getConfig('max_age');
         $maxAge = is_numeric($configured) ? (int) $configured : static::DEFAULT_MAX_AGE;
 
-        return $maxAge >= time() - (int) $authDate;
+        return $maxAge >= time() - $authDate;
     }
 
     private function noOAuthFlow(): LogicException
