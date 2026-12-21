@@ -1,0 +1,35 @@
+{
+    "name": "socialiteproviders/maxwebapp",
+    "description": "MAX Web App (mini app) Authentication Provider for Laravel Socialite",
+    "license": "MIT",
+    "keywords": [
+        "max",
+        "laravel",
+        "oauth",
+        "provider",
+        "socialite",
+        "webapp",
+        "maxwebapp",
+        "mini app"
+    ],
+    "authors": [
+        {
+            "name": "Timofei Smolin",
+            "homepage": "https://github.com/smotim"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/socialiteproviders/providers/issues",
+        "source": "https://github.com/socialiteproviders/providers",
+        "docs": "https://socialiteproviders.com/maxwebapp"
+    },
+    "require": {
+        "php": "^8.2",
+        "socialiteproviders/manager": "^4.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialiteProviders\\MaxWebApp\\": ""
+        }
+    }
+}
