@@ -6,6 +6,7 @@ use InvalidArgumentException;
 use LogicException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SocialiteProviders\Manager\Config;
+use SocialiteProviders\MaxWebApp\OutdatedInitDataException;
 use SocialiteProviders\MaxWebApp\Provider;
 use SocialiteProviders\Tests\TestCase;
 
@@ -142,20 +143,28 @@ class MaxWebAppProviderTest extends TestCase
     {
         $fields = static::signedFields(['auth_date' => (string) (time() - Provider::DEFAULT_MAX_AGE - 1)]);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(OutdatedInitDataException::class);
         $this->expectExceptionMessage('outdated');
 
         $this->makeProvider()->userFromInitData(static::encode($fields));
     }
 
-    public function test_data_without_auth_date_is_rejected(): void
+    public function test_outdated_data_is_still_an_invalid_argument(): void
+    {
+        $this->assertInstanceOf(InvalidArgumentException::class, new OutdatedInitDataException);
+    }
+
+    public function test_data_without_auth_date_is_invalid_rather_than_outdated(): void
     {
         $fields = static::signedFields(['auth_date' => null]);
 
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('outdated');
-
-        $this->makeProvider()->userFromInitData(static::encode($fields));
+        try {
+            $this->makeProvider()->userFromInitData(static::encode($fields));
+            $this->fail('initData without auth_date was accepted.');
+        } catch (InvalidArgumentException $e) {
+            $this->assertNotInstanceOf(OutdatedInitDataException::class, $e);
+            $this->assertSame('Invalid MAX WebApp data', $e->getMessage());
+        }
     }
 
     public function test_max_age_is_configurable(): void
@@ -166,7 +175,7 @@ class MaxWebAppProviderTest extends TestCase
         $recent = static::signedFields(['auth_date' => (string) (time() - 30)]);
         $this->assertSame(100000001, $provider->userFromInitData(static::encode($recent))->getId());
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(OutdatedInitDataException::class);
         $this->expectExceptionMessage('outdated');
 
         $provider->userFromInitData(static::encode(static::signedFields(['auth_date' => (string) (time() - 120)])));

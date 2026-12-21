@@ -99,8 +99,15 @@ class Provider extends AbstractProvider
             throw new InvalidArgumentException('Invalid MAX WebApp data');
         }
 
-        if (! $this->isFresh($data['auth_date'] ?? null)) {
-            throw new InvalidArgumentException('MAX WebApp data is outdated');
+        $authDate = $data['auth_date'] ?? null;
+
+        // Signed data without a usable auth_date is malformed, not old: fresh initData would not help.
+        if (! is_string($authDate) || preg_match('/^\d+$/', $authDate) !== 1) {
+            throw new InvalidArgumentException('Invalid MAX WebApp data');
+        }
+
+        if (! $this->isFresh((int) $authDate)) {
+            throw new OutdatedInitDataException('MAX WebApp data is outdated');
         }
 
         $maxUser = json_decode((string) ($data['user'] ?? ''), true);
@@ -152,12 +159,8 @@ class Provider extends AbstractProvider
     /**
      * auth_date is signed, so a replayed initData cannot be refreshed.
      */
-    private function isFresh(mixed $authDate): bool
+    private function isFresh(int $authDate): bool
     {
-        if (! is_string($authDate) || preg_match('/^\d+$/', $authDate) !== 1) {
-            return false;
-        }
-
         $configured = $this->getConfig('max_age');
         $maxAge = is_numeric($configured) ? (int) $configured : static::DEFAULT_MAX_AGE;
 

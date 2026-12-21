@@ -78,7 +78,22 @@ $user = Socialite::driver('telegramwebapp')->userFromInitData($request->header('
 
 `user()` still reads initData spread over the query string of the current request (`'/auth/telegram?' + initData`). The query string must then carry nothing else, and signed initData ends up in access logs, so prefer a header.
 
-Both throw an `InvalidArgumentException` when the data is forged, malformed or older than `max_age`. Mini Apps have no redirect step, so `redirect()` throws a `LogicException`.
+Both throw an `InvalidArgumentException` when the data is forged, malformed or older than `max_age`. For data that is only older than `max_age` it is an `OutdatedInitDataException`, so the app can tell the user to reopen the Mini App instead of refusing them:
+
+```php
+use InvalidArgumentException;
+use SocialiteProviders\TelegramWebApp\OutdatedInitDataException;
+
+try {
+    $user = Socialite::driver('telegramwebapp')->userFromInitData($initData);
+} catch (OutdatedInitDataException) {
+    // Signed by Telegram, but too old: fresh initData comes with the next launch.
+} catch (InvalidArgumentException) {
+    // Forged or malformed.
+}
+```
+
+Mini Apps have no redirect step, so `redirect()` throws a `LogicException`.
 
 ### Returned User fields
 
