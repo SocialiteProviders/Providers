@@ -19,7 +19,7 @@ Then add the bot to `config/services.php`. `client_secret` is the bot token; the
 ```php
 'telegramwebapp' => [
     'client_id' => null,
-    'client_secret' => env('TELEGRAM_BOT_TOKEN'),
+    'client_secret' => env('TELEGRAM_TOKEN'),
     'redirect' => null,
     // Optional: how long initData stays valid, in seconds (default 86400).
     'max_age' => env('TELEGRAM_WEBAPP_MAX_AGE'),

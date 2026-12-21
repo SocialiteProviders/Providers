@@ -87,7 +87,7 @@ class Provider extends AbstractProvider
     /**
      * Validates the raw Telegram.WebApp.initData string, e.g. sent in a request header.
      */
-    public function userFromInitData(string $initData)
+    public function userFromInitData(string $initData): User
     {
         parse_str($initData, $data);
 
@@ -97,7 +97,7 @@ class Provider extends AbstractProvider
     /**
      * @param  array<array-key, mixed>  $data
      */
-    protected function userFromData(array $data)
+    protected function userFromData(array $data): User
     {
         // Anyone can sign initData with an empty token, so a missing one must not validate.
         if (! is_string($this->clientSecret) || $this->clientSecret === '') {
