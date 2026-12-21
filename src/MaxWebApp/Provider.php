@@ -23,11 +23,8 @@ class Provider extends AbstractProvider
     /**
      * How long initData stays valid, in seconds, unless `max_age` is configured.
      */
-    public const DEFAULT_MAX_AGE = 86400;
+    public const DEFAULT_MAX_AGE = 3600;
 
-    /**
-     * {@inheritdoc}
-     */
     public static function additionalConfigKeys(): array
     {
         return ['max_age'];
@@ -51,17 +48,11 @@ class Provider extends AbstractProvider
         throw $this->noOAuthFlow();
     }
 
-    /**
-     * {@inheritdoc}
-     */
     protected function getUserByToken($token)
     {
         throw $this->noOAuthFlow();
     }
 
-    /**
-     * {@inheritdoc}
-     */
     protected function mapUserToObject(array $user)
     {
         $name = trim(sprintf('%s %s', $user['first_name'] ?? '', $user['last_name'] ?? ''));
@@ -87,7 +78,7 @@ class Provider extends AbstractProvider
     /**
      * Validates the raw window.WebApp.initData string, e.g. sent in a request header.
      */
-    public function userFromInitData(string $initData)
+    public function userFromInitData(string $initData): User
     {
         parse_str($initData, $data);
 
@@ -97,7 +88,7 @@ class Provider extends AbstractProvider
     /**
      * @param  array<array-key, mixed>  $data
      */
-    protected function userFromData(array $data)
+    protected function userFromData(array $data): User
     {
         // Anyone can sign initData with an empty token, so a missing one must not validate.
         if (! is_string($this->clientSecret) || $this->clientSecret === '') {

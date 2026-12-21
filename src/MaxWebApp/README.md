@@ -26,7 +26,7 @@ Then add the bot to `config/services.php`. `client_secret` is the bot's access t
     'client_id' => null,
     'client_secret' => env('MAX_BOT_TOKEN'),
     'redirect' => null,
-    // Optional: how long initData stays valid, in seconds (default 86400).
+    // Optional: how long initData stays valid, in seconds (default 3600).
     'max_age' => env('MAX_WEBAPP_MAX_AGE'),
 ],
 ```
