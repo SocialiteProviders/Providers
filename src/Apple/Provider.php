@@ -224,7 +224,7 @@ class Provider extends AbstractProvider
             );
 
             if (!empty($this->privateKey)) {
-                $appleToken = new AppleToken($this->getJwtConfig());
+                $appleToken = new AppleToken($this->getJwtConfig(), $this->getConfig('team_id'), $this->clientId, $this->getConfig('key_id'));
                 $this->clientSecret = $appleToken->generate();
                 config()->set('services.apple.client_secret', $this->clientSecret);
             }
@@ -527,7 +527,7 @@ class Provider extends AbstractProvider
         return $this->getHttpClient()->post($this->getTokenUrl(), [
             RequestOptions::FORM_PARAMS => [
                 'client_id'       => $this->clientId,
-                'client_secret'   => $this->clientSecret,
+                'client_secret'   => $this->getClientSecret(),
                 'grant_type'      => 'refresh_token',
                 'refresh_token'   => $refreshToken,
             ],
@@ -539,6 +539,6 @@ class Provider extends AbstractProvider
      */
     public static function additionalConfigKeys()
     {
-        return ['private_key', 'passphrase', 'signer', 'jwt_issued_time_leeway', 'nonce_ttl', 'audiences'];
+        return ['private_key', 'passphrase', 'signer', 'jwt_issued_time_leeway', 'nonce_ttl', 'audiences', 'team_id', 'key_id'];
     }
 }
