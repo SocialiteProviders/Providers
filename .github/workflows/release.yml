@@ -33,3 +33,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
         run: php tools/release.php "${{ github.event.workflow_run.head_sha }}" "${{ github.repository }}"
+
+      - name: Submit missing providers to Packagist
+        env:
+          PACKAGIST_USERNAME: ${{ secrets.PACKAGIST_USERNAME }}
+          PACKAGIST_TOKEN: ${{ secrets.PACKAGIST_TOKEN }}
+        run: php tools/sync-packagist.php
