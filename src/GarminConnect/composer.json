@@ -1,6 +1,6 @@
 {
     "name": "socialiteproviders/garmin-connect",
-    "description": "Garmin Connect OAuth1 Provider for Laravel Socialite",
+    "description": "Garmin Connect OAuth2 Provider for Laravel Socialite",
     "license": "MIT",
     "keywords": [
         "connect",

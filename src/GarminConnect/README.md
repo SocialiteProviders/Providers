@@ -28,7 +28,7 @@ In Laravel 11, the default `EventServiceProvider` provider was removed. Instead,
 
 ```php
 Event::listen(function (\SocialiteProviders\Manager\SocialiteWasCalled $event) {
-    $event->extendSocialite('garmin-connect', \SocialiteProviders\GarminConnect\Provider::class, \SocialiteProviders\GarminConnect\Server::class);
+    $event->extendSocialite('garmin-connect', \SocialiteProviders\GarminConnect\Provider::class);
 });
 ```
 <details>
@@ -56,3 +56,23 @@ You should now be able to use the provider like you would regularly use Socialit
 ```php
 return Socialite::driver('garmin-connect')->redirect();
 ```
+
+Garmin access tokens expire after 24 hours. Garmin returns a new refresh token with every refresh, so store both:
+
+```php
+$token = Socialite::driver('garmin-connect')->refreshToken($refreshToken);
+```
+
+### Returned User fields
+
+- ``id``
+
+Garmin doesn't return a name, email or avatar.
+
+### Upgrading from 4.x
+
+Garmin has moved from OAuth 1.0a to OAuth 2.0 with PKCE.
+
+- Remove the `Server::class` argument if you call `extendSocialite()` yourself, the class no longer exists.
+- `$user->tokenSecret` is gone. Store `$user->token`, `$user->refreshToken` and `$user->expiresIn` instead.
+- OAuth 1.0a tokens can't be used with `userFromToken()` or `refreshToken()`, users need to connect again.
