@@ -84,7 +84,22 @@ $user = Socialite::driver('maxwebapp')->userFromInitData($request->header('X-Max
 
 `user()` reads initData spread over the query string of the current request (`'/auth/max?' + initData`) instead. The query string must then carry nothing else, and signed initData ends up in access logs, so prefer a header.
 
-Both throw an `InvalidArgumentException` when the data is forged, malformed or older than `max_age`. Mini apps have no redirect step, so `redirect()` throws a `LogicException`.
+Both throw an `InvalidArgumentException` when the data is forged, malformed or older than `max_age`. For data that is only older than `max_age` it is an `OutdatedInitDataException`, so the app can tell the user to reopen the mini app instead of refusing them:
+
+```php
+use InvalidArgumentException;
+use SocialiteProviders\MaxWebApp\OutdatedInitDataException;
+
+try {
+    $user = Socialite::driver('maxwebapp')->userFromInitData($initData);
+} catch (OutdatedInitDataException) {
+    // Signed by MAX, but too old: fresh initData comes with the next launch.
+} catch (InvalidArgumentException) {
+    // Forged or malformed.
+}
+```
+
+Mini apps have no redirect step, so `redirect()` throws a `LogicException`.
 
 ### Returned User fields
 
