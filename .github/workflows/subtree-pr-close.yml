@@ -27,4 +27,4 @@ jobs:
       - name: Close PRs
         run: php tools/close-subtree-prs.php
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}

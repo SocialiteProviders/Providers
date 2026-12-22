@@ -29,7 +29,7 @@ jobs:
       - name: Create repos for new providers
         run: php tools/create-repos.php "${{ github.sha }}" "${{ github.repository }}"
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
 
       - name: Install splitsh-lite
         run: |
@@ -41,5 +41,5 @@ jobs:
       - name: Split packages
         run: ./tools/split.sh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
           MAX_PARALLEL: '8'

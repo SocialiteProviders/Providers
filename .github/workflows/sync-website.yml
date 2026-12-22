@@ -31,5 +31,5 @@ jobs:
 
       - name: Sync new providers to the website
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_PUSH_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: php tools/sync-website.php "${{ github.event.workflow_run.head_sha }}" "${{ github.repository }}"
