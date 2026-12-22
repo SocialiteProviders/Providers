@@ -15,7 +15,8 @@ Please see the [Base Installation Guide](https://socialiteproviders.com/usage/),
   'base_url' => env('OKTA_BASE_URL'),
   'client_id' => env('OKTA_CLIENT_ID'),  
   'client_secret' => env('OKTA_CLIENT_SECRET'),  
-  'redirect' => env('OKTA_REDIRECT_URI') 
+  'redirect' => env('OKTA_REDIRECT_URI'),
+  'scopes' => ['groups', 'openid', 'profile', 'email']
 ],
 ```
 
@@ -172,3 +173,16 @@ if($state['active']){...};
 - ``profileUrl``
 - ``address``
 - ``phone``
+- ``groups``
+
+### Scopes
+
+Default scopes are:
+- openid
+- profile
+- email
+
+Scopes can be set through:
+- the `setScopes()` method
+- the `scopes` configuration option in `services.php` file
+- the `scopes` configuration option through `setConfig()` method call
