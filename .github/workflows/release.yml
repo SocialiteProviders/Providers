@@ -34,7 +34,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.BOT_TOKEN }}
         run: php tools/release.php "${{ github.event.workflow_run.head_sha }}" "${{ github.repository }}"
 
-  # A separate job, so that re-running it after a failure doesn't release the providers again
   packagist:
     name: Submit missing providers to Packagist
     runs-on: ubuntu-latest
