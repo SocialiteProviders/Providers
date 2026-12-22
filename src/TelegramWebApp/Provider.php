@@ -110,7 +110,6 @@ class Provider extends AbstractProvider
 
         $authDate = $data['auth_date'] ?? null;
 
-        // Signed data without a usable auth_date is malformed, not old: fresh initData would not help.
         if (! is_string($authDate) || preg_match('/^\d+$/', $authDate) !== 1) {
             throw new InvalidArgumentException('Invalid Telegram WebApp data');
         }

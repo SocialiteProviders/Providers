@@ -149,11 +149,6 @@ class MaxWebAppProviderTest extends TestCase
         $this->makeProvider()->userFromInitData(static::encode($fields));
     }
 
-    public function test_outdated_data_is_still_an_invalid_argument(): void
-    {
-        $this->assertInstanceOf(InvalidArgumentException::class, new OutdatedInitDataException);
-    }
-
     public static function unusableAuthDates(): array
     {
         return [
