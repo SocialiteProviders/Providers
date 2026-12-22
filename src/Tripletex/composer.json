@@ -1,0 +1,32 @@
+{
+    "name": "socialiteproviders/tripletex",
+    "description": "Tripletex OAuth Provider for Laravel Socialite",
+    "license": "MIT",
+    "keywords": [
+        "tripletex",
+        "laravel",
+        "oauth",
+        "provider",
+        "socialite"
+    ],
+    "authors": [
+        {
+            "name": "Audun Rundberg",
+            "email": "audun@rundberg.no"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/socialiteproviders/providers/issues",
+        "source": "https://github.com/socialiteproviders/providers",
+        "docs": "https://socialiteproviders.com/tripletex"
+    },
+    "require": {
+        "php": "^8.3",
+        "socialiteproviders/manager": "^4.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialiteProviders\\Tripletex\\": ""
+        }
+    }
+}
