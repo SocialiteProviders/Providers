@@ -20,6 +20,7 @@ use Illuminate\Http\Client\Factory;
 
 const ORG = 'SocialiteProviders';
 const VENDOR = 'socialiteproviders';
+const MAINTAINER = 'atymic';
 
 $username = getenv('PACKAGIST_USERNAME');
 $token = getenv('PACKAGIST_TOKEN');
@@ -74,6 +75,14 @@ foreach ($missing as $name => $repoUrl) {
     }
 
     echo sprintf("[submit] %s (%s)\n", $name, $repoUrl);
+
+    // Only the submitting account maintains a new package. This isn't retried, as the package is no longer missing
+    $response = $http->put(sprintf('/api/packages/%s/maintainers/%s', $name, MAINTAINER));
+
+    if ($response->failed()) {
+        echo sprintf("[error] Failed to add %s as a maintainer of %s: %s\n", MAINTAINER, $name, $response->body());
+        $failed = true;
+    }
 }
 
 // Fail the run, so that an expired token doesn't go unnoticed
