@@ -89,7 +89,7 @@ class Provider extends AbstractProvider
      */
     public function userFromInitData(string $initData): User
     {
-        parse_str($initData, $data);
+        @parse_str($initData, $data);
 
         return $this->userFromData($data);
     }
@@ -139,10 +139,10 @@ class Provider extends AbstractProvider
             return false;
         }
 
-        // initData is flat: every field is a string (null once Laravel's
+        // initData is flat: every field is a one-line string (null once Laravel's
         // ConvertEmptyStringsToNull has seen an empty query value).
-        foreach ($data as $value) {
-            if (! is_string($value) && $value !== null) {
+        foreach ($data as $key => $value) {
+            if ((! is_string($value) && $value !== null) || str_contains($key.$value, "\n")) {
                 return false;
             }
         }
