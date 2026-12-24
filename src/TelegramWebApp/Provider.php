@@ -141,8 +141,13 @@ class Provider extends AbstractProvider
 
         // initData is flat: every field is a string (null once Laravel's
         // ConvertEmptyStringsToNull has seen an empty query value).
-        foreach ($data as $value) {
+        foreach ($data as $key => $value) {
             if (! is_string($value) && $value !== null) {
+                return false;
+            }
+
+            // The hash covers the fields joined with newlines, so none may contain one.
+            if (str_contains($key.$value, "\n")) {
                 return false;
             }
         }
