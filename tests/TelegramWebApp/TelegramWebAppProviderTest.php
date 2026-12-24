@@ -196,6 +196,7 @@ class TelegramWebAppProviderTest extends TestCase
             // Both have the same hash as the two fields x=1 and y=2.
             'newline in key'    => [static::encode(static::signedFields(["x=1\ny" => '2']))],
             'newline in value'  => [static::encode(static::signedFields(['x' => "1\ny=2"]))],
+            'too many fields'   => [static::encode(static::signedFields()).str_repeat('&x=1', (int) ini_get('max_input_vars'))],
         ];
     }
 
