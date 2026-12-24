@@ -193,7 +193,6 @@ class TelegramWebAppProviderTest extends TestCase
             'field as an array' => [static::encode(array_merge(static::signedFields(), ['user' => ['id' => 1]]))],
             'user is not json'  => [static::encode(static::signedFields(['user' => 'not-json']))],
             'user without id'   => [static::encode(static::signedFields(['user' => json_encode(['first_name' => 'X'])]))],
-            // Both have the same hash as the two fields x=1 and y=2.
             'newline in key'    => [static::encode(static::signedFields(["x=1\ny" => '2']))],
             'newline in value'  => [static::encode(static::signedFields(['x' => "1\ny=2"]))],
             'too many fields'   => [static::encode(static::signedFields()).str_repeat('&x=1', (int) ini_get('max_input_vars'))],
