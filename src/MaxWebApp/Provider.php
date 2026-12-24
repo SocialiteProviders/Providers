@@ -80,7 +80,6 @@ class Provider extends AbstractProvider
      */
     public function userFromInitData(string $initData): User
     {
-        // Too many fields raise a PHP warning; whatever is parsed still has to match the hash.
         @parse_str($initData, $data);
 
         return $this->userFromData($data);
@@ -134,15 +133,10 @@ class Provider extends AbstractProvider
             return false;
         }
 
-        // initData is flat: every field is a string (null once Laravel's
+        // initData is flat: every field is a one-line string (null once Laravel's
         // ConvertEmptyStringsToNull has seen an empty query value).
         foreach ($data as $key => $value) {
-            if (! is_string($value) && $value !== null) {
-                return false;
-            }
-
-            // The hash covers the fields joined with newlines, so none may contain one.
-            if (str_contains($key.$value, "\n")) {
+            if ((! is_string($value) && $value !== null) || str_contains($key.$value, "\n")) {
                 return false;
             }
         }
