@@ -80,7 +80,8 @@ class Provider extends AbstractProvider
      */
     public function userFromInitData(string $initData): User
     {
-        parse_str($initData, $data);
+        // Too many fields raise a PHP warning; whatever is parsed still has to match the hash.
+        @parse_str($initData, $data);
 
         return $this->userFromData($data);
     }
