@@ -25,6 +25,19 @@ class CallbackNonceValidationTest extends TestCase
         $this->assertSame('apple-user-id', $user->getId());
     }
 
+    public function test_callback_with_an_invalid_user_value_is_accepted_without_a_name(): void
+    {
+        foreach (['not json', '1', 'null'] as $value) {
+            $request = $this->callbackRequest(['state' => self::STATE, 'nonce' => self::NONCE]);
+            $request->merge(['user' => $value]);
+
+            $user = $this->providerReturning($request, ['nonce' => self::NONCE])->user();
+
+            $this->assertSame('apple-user-id', $user->getId());
+            $this->assertNull($user->getName());
+        }
+    }
+
     public function test_callback_whose_token_nonce_differs_is_rejected(): void
     {
         $request = $this->callbackRequest(['state' => self::STATE, 'nonce' => self::NONCE]);

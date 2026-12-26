@@ -480,7 +480,9 @@ class Provider extends AbstractProvider
             return [];
         }
 
-        return json_decode($value, true);
+        $value = json_decode($value, true);
+
+        return is_array($value) ? $value : [];
     }
 
     /**
