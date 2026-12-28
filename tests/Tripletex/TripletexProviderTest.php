@@ -126,6 +126,22 @@ class TripletexProviderTest extends TestCase
         }
     }
 
+    public function test_user_from_token_after_login_looks_up_the_company_of_that_token(): void
+    {
+        $request = $this->makeRequestWithSession(
+            ['code' => 'the-code', 'state' => 'the-state'],
+            ['state' => 'the-state', 'code_verifier' => 'the-verifier']
+        );
+        $provider = $this->providerWithHistory([
+            $this->json(['access_token' => 'access-token', 'company' => self::COMPANY]),
+            $this->json(['value' => ['companyId' => 7654321]]),
+            $this->json(['value' => ['id' => 7654321, 'name' => 'Other AS', 'organizationNumber' => '123456789']]),
+        ], $request);
+
+        $this->assertSame(1234567, $provider->user()->getId());
+        $this->assertSame(7654321, $provider->userFromToken('other-access-token')->getId());
+    }
+
     /**
      * @param  array<string, string>  $fields
      */

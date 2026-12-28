@@ -91,11 +91,17 @@ class Provider extends AbstractProvider
 
     /**
      * The user is the company that was connected, not a person. The response to an authorization
-     * code has the company. With only an access token, look it up.
+     * code has the company. With any other access token, look it up.
      */
     protected function getUserByToken($token): array
     {
-        return Arr::get($this->credentialsResponseBody, 'company') ?? $this->getCompanyByToken($token);
+        $response = $this->credentialsResponseBody;
+
+        if (isset($response['company']) && $response['access_token'] === $token) {
+            return $response['company'];
+        }
+
+        return $this->getCompanyByToken($token);
     }
 
     /**
@@ -103,7 +109,7 @@ class Provider extends AbstractProvider
      */
     protected function getCompanyByToken(string $token): array
     {
-        $companyId = $this->getApiValue('/token/session/%3EwhoAmI', $token, 'companyId')['companyId'];
+        $companyId = $this->getApiValue('/token/session/>whoAmI', $token, 'companyId')['companyId'];
 
         return $this->getApiValue('/company/'.$companyId, $token, 'id,name,organizationNumber');
     }
@@ -124,8 +130,8 @@ class Provider extends AbstractProvider
     protected function mapUserToObject(array $user): User
     {
         return (new User)->setRaw($user)->map([
-            'id'   => Arr::get($user, 'id'),
-            'name' => Arr::get($user, 'name'),
+            'id'   => $user['id'],
+            'name' => $user['name'],
         ]);
     }
 }
