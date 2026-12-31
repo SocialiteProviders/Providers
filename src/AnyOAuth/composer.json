@@ -1,0 +1,32 @@
+{
+    "name": "socialiteproviders/anyoauth",
+    "description": "AnyOAuth OAuth2 Provider for Laravel Socialite",
+    "license": "MIT",
+    "keywords": [
+        "anyoauth",
+        "laravel",
+        "oauth",
+        "provider",
+        "socialite"
+    ],
+    "authors": [
+        {
+            "name": "Gabe",
+            "email": "bucabay@gmail.com"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/socialiteproviders/providers/issues",
+        "source": "https://github.com/socialiteproviders/providers",
+        "docs": "https://socialiteproviders.com/anyoauth"
+    },
+    "require": {
+        "php": "^8.3",
+        "socialiteproviders/manager": "^4.4"
+    },
+    "autoload": {
+        "psr-4": {
+            "SocialiteProviders\\AnyOAuth\\": ""
+        }
+    }
+}
