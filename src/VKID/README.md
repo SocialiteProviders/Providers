@@ -18,9 +18,21 @@ Please see the [Base Installation Guide](https://socialiteproviders.com/usage/),
 'vkid' => [
   'client_id' => env('VKID_CLIENT_ID'),
   'client_secret' => env('VKID_CLIENT_SECRET'),
-  'redirect' => env('VKID_REDIRECT_URI')
+  'redirect' => env('VKID_REDIRECT_URI'),
+
+  // Optional. Used only by stateless() to store the PKCE verifier.
+  // 'pkce_ttl' => 10,
+  // 'cache_store' => 'redis',
+  // 'cache_prefix' => 'socialite:vkid:pkce:',
 ],
 ```
+
+### Local development (VK ID)
+
+VK ID only accepts localhost redirects on ports **80** or **443**:
+
+- Base domain: `localhost`
+- Trusted redirect URL example: `http://localhost/auth/vkid/callback` (no non-standard port in the URL)
 
 ### Add provider event listener
 
@@ -59,6 +71,22 @@ You should now be able to use the provider like you would regularly use Socialit
 
 ```php
 return Socialite::driver('vkid')->redirect();
+```
+
+### Stateless / API / SPA
+
+`stateless()` skips Socialite's session `state` check. The PKCE `code_verifier` is stored in the application cache and looked up by the `state` from the callback, so a callback URL started in one browser can complete login in another if that `state` is reused.
+
+Tie `state` to the client that started the login and check it yourself before calling `user()`. VK ID still requires `state` (at least 32 characters); this provider always sends one.
+
+Use a shared cache between the redirect and the callback (for example Redis). The `array` store and a per-server `file` store will not survive that hop.
+
+The usual session flow is unchanged: the verifier stays in the session, and cache is not used.
+
+```php
+return Socialite::driver('vkid')->stateless()->redirect();
+
+$user = Socialite::driver('vkid')->stateless()->user();
 ```
 
 ### Returned User fields
