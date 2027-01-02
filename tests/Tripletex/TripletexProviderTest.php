@@ -151,11 +151,11 @@ class TripletexProviderTest extends TestCase
         parse_str((string) $request->getBody(), $body);
 
         $this->assertSame('https://tripletex.no/v2/oauth/token', (string) $request->getUri());
-        $this->assertSame(
-            'Basic '.base64_encode(static::CLIENT_ID.':'.static::CLIENT_SECRET),
-            $request->getHeaderLine('Authorization')
-        );
-        $this->assertSame($fields, $body);
+        $this->assertFalse($request->hasHeader('Authorization'));
+        $this->assertEquals($fields + [
+            'client_id'     => static::CLIENT_ID,
+            'client_secret' => static::CLIENT_SECRET,
+        ], $body);
     }
 
     /**

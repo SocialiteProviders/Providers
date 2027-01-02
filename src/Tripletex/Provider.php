@@ -46,35 +46,6 @@ class Provider extends AbstractProvider
     }
 
     /**
-     * Tripletex wants the client id and secret as Basic auth.
-     */
-    protected function getTokenHeaders($code): array
-    {
-        return [
-            'Accept'        => 'application/json',
-            'Authorization' => 'Basic '.base64_encode($this->clientId.':'.$this->clientSecret),
-        ];
-    }
-
-    protected function getTokenFields($code): array
-    {
-        return Arr::except(parent::getTokenFields($code), ['client_id', 'client_secret']);
-    }
-
-    protected function getRefreshTokenResponse($refreshToken): array
-    {
-        $response = $this->getHttpClient()->post($this->getTokenUrl(), [
-            RequestOptions::HEADERS     => $this->getTokenHeaders($refreshToken),
-            RequestOptions::FORM_PARAMS => [
-                'grant_type'    => 'refresh_token',
-                'refresh_token' => $refreshToken,
-            ],
-        ]);
-
-        return json_decode((string) $response->getBody(), true);
-    }
-
-    /**
      * The response has no new refresh token: the one that was used stays valid.
      */
     public function refreshToken($refreshToken): Token
